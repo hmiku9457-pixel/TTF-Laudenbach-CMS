@@ -44,3 +44,5 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 
 ## v0.3.0 (in Entwicklung)
 - Markdown-Werkzeuge, sichere Vorschau, Dateiformat-Roundtrip, Pfad-Allowlist und Dry-Run-Konfliktplanung; Browser-Smoketests hinzugefügt.
+
+- v0.3.0: npm test und Build erfolgreich; Browserinstallation auf ubuntu-latest (26.04) nicht unterstützt. Runner auf Ubuntu 24.04 fixiert, Lockfile aus erfolgreichem Install übernommen. Browser-Retest folgt im CI.

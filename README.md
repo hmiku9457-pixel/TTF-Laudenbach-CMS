@@ -5,7 +5,7 @@ Lokale Demo mit synthetischen Daten: Formulare aus Originalschema, Entwürfe, si
 ## Lokal starten
 Node 22:
 ```sh
-npm install
+npm ci
 npm test
 npm run dev
 ```
