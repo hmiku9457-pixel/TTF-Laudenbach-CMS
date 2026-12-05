@@ -51,3 +51,16 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 - SQL-Vertragstest mit isoliertem PostgreSQL und nachgebildeten Auth-/Storage-Basistabellen hinzugefügt; ersetzt keine Supabase-Integrationstests.
 
 - Geschützte Redaktionsoberfläche für bestehende JSON-/Markdown-Quellen vorbereitet. GitHub-Lesepfade und Entwurfs-API verbunden; echte Anmeldung und Repository-Zugriff erfordern Supabase/GitHub-App. Produktiver Upload, Publish, Team-Scopes und Sportimport-UI noch nicht angebunden.
+
+## Abgeschlossener Arbeitsstand 05.12.2026
+Getesteter Code-Commit: 3462bd77fd68348a3547df9f5df06e664e138309
+CI: https://github.com/hmiku9457-pixel/TTF-Laudenbach-CMS/actions/runs/47541959954
+- [x] npm ci mit Lockfile, bestehende Parser-Regressionen, neue Demo-/Dateiformat-/GitHub-Mocktests
+- [x] TypeScript/Vite-Build, lokale OCR-Assets
+- [x] 4 Chromium-Smoketests (News-Publikation simuliert, Rollen, Medien, OCR-Textparser)
+- [x] PostgreSQL-Vertragstest mit RLS/Grants, Rollen, Entwurfsversionen, Audit, private Buckets
+- [ ] Pages-Deployment: configure-pages scheitert ausschließlich an noch nicht aktiviertem Pages-Hosting (404).
+- [ ] Echte Supabase-Anmeldung, Edge Function Runtime, Storage und GitHub App Integration; keine produktive Publikation.
+- [ ] Browser-OCR mit echten Screenshots, produktive Medienverwaltung, WYSIWYG, vollständiger Sportimport und Ranglistenworkflow, Benutzer-/Rollenverwaltung im Backend, Veröffentlichungsscheduler, Live-Status.
+Phase 0: 8/9 organisatorische Schritte vorbereitet/erledigt, 0G offen (Supabase). 1A Code & CI erledigt, Pages offen. 1B–1F vorbereitete Implementierungen, keine produktive Abnahme. 1G–1Q erste Demo- bzw. teilweise produktive Editor-Implementierung, kein 1:1-Funktionsabschluss. 1R–1V ausstehend.
+Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
