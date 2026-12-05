@@ -6,3 +6,6 @@ dist/
 supabase/.temp/
 
 public/ocr/
+
+playwright-report/
+test-results/

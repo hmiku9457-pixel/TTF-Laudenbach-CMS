@@ -41,3 +41,6 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 ## v0.2.0 (in Entwicklung)
 - Browser-OCR mit lokal ausgeliefertem Worker/Core, Medienbibliothek (IndexedDB), individuelle Demo-Rollen und Quellenübersicht.
 - Browser-Interaktion und OCR-Modelldownload müssen noch manuell getestet werden. Kein produktiver Datenzugriff.
+
+## v0.3.0 (in Entwicklung)
+- Markdown-Werkzeuge, sichere Vorschau, Dateiformat-Roundtrip, Pfad-Allowlist und Dry-Run-Konfliktplanung; Browser-Smoketests hinzugefügt.
