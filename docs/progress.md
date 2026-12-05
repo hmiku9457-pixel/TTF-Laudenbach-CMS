@@ -30,3 +30,10 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 - [ ] 1T Gesamttest
 - [ ] 1U produktive Domain
 - [ ] 1V Ablösung Pages CMS und öffentlicher Redaktionsseiten
+
+## Entwicklungsstand v0.1.0
+- React-Grundstruktur und Demo implementiert; CI/Pages-Verifikation läuft.
+- Originalschema und Parser übernommen. Generische Feldtypen, sortierbare Listen/Blöcke, lokale Entwürfe und simulierte Publikationen.
+- Sportparser-Demo verarbeitet manuell eingegebenen OCR-Text mit synthetischen Daten; echter Upload und Produktionsdaten fehlen.
+- SQL-Entwurf und nur lesende Edge Function /me vorbereitet, nicht deployed; echte RLS-, Auth- und Sicherheitstests ausstehend.
+- Erste CI: npm test erfolgreich, TypeScript-Nullprüfungen korrigiert, neuer Build ausstehend.
