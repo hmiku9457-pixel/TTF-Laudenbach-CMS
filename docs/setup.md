@@ -7,3 +7,5 @@
 6. Initialen Admin in Auth anlegen und serverseitig freischalten. Keine Demo-Rolle im produktiven Backend.
 7. Separate GitHub App nur auf Webseiten-Repository installieren, benötigte Contents Read/Write, Actions Read (ggf. weitere eng begrenzt). Private Key ausschließlich Supabase Secrets. Erst Test-Repository anbinden; produktive Schreibfunktion bis Abnahme deaktiviert.
 8. Supabase Edge Functions und Veröffentlichungsscheduler einrichten; API-Tests und Deployment verifizieren. 
+
+**Aktueller Blocker:** GitHub Actions Build und Tests erfolgreich, configure-pages meldet 404: Pages-Website noch nicht aktiviert. Aktivierung unter https://github.com/hmiku9457-pixel/TTF-Laudenbach-CMS/settings/pages erforderlich, anschließend CMS Pages Workflow erneut starten.
