@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {emptyState,saveDraft,publishDemo,discard} from '../src/services/demo.mjs';
+test('save and publish are separate',()=>{let s=saveDraft(emptyState(),'news:a',{title:'Demo'},0);assert.equal(s.published['news:a'],undefined);assert.equal(s.drafts['news:a'].version,1);s=publishDemo(s,'news:a',1);assert.equal(s.drafts['news:a'],undefined);assert.equal(s.published['news:a'].title,'Demo');});
+test('stale versions rejected',()=>{const s=saveDraft(emptyState(),'a',{},0);assert.throws(()=>saveDraft(s,'a',{},0));assert.throws(()=>publishDemo(s,'a',0));});
+test('discard does not remove live demo content',()=>{let s=publishDemo(saveDraft(emptyState(),'a',{v:1},0),'a',1);s=discard(saveDraft(s,'a',{v:2},0),'a');assert.equal(s.published.a.v,1);});
