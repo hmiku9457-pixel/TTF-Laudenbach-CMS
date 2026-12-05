@@ -25,3 +25,28 @@ jobs:
           name: cms-demo-build
           path: dist
           retention-days: 7
+  sql-contract:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-test-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          psql -v ON_ERROR_STOP=1 -f tests/sql/fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/bootstrap/schema.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/contract.sql

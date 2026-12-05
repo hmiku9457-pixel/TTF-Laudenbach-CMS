@@ -46,3 +46,6 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 - Markdown-Werkzeuge, sichere Vorschau, Dateiformat-Roundtrip, Pfad-Allowlist und Dry-Run-Konfliktplanung; Browser-Smoketests hinzugefügt.
 
 - v0.3.0: npm test und Build erfolgreich; Browserinstallation auf ubuntu-latest (26.04) nicht unterstützt. Runner auf Ubuntu 24.04 fixiert, Lockfile aus erfolgreichem Install übernommen. Browser-Retest folgt im CI.
+
+- GitHub-App-Adapter (JWT, Installationstoken, Read, nicht-forcierte atomare Commitplanung und unklarer Ausgang) mit HTTP-Mocks hinzugefügt. Nicht produktiv verbunden.
+- SQL-Vertragstest mit isoliertem PostgreSQL und nachgebildeten Auth-/Storage-Basistabellen hinzugefügt; ersetzt keine Supabase-Integrationstests.
