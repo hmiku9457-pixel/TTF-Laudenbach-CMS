@@ -1,0 +1,32 @@
+# Entwicklungsplan
+Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktionen und Tests.
+## Phase 0
+- [x] 0A–0D Konzept, Entscheidungen, Repository, Zugriff
+- [x] 0E Dokumentation
+- [x] 0F Bestandsaufnahme (Schema, Importer, Workflowverträge; siehe inventory.md)
+- [ ] 0G Supabase-Projekt verbinden (separater Account)
+- [x] 0H Schnittstellenentwurf
+- [x] 0I Teststrategie
+## Phase 1
+- [ ] 1A React/Vite, Pages, CI, Versionsanzeige (Build/Deployment abnehmen)
+- [ ] 1B DB, Storage, Migrationen (Projekt erforderlich)
+- [ ] 1C Auth, Konten, Passwortwechsel
+- [ ] 1D Benutzer, Rollen, RLS
+- [ ] 1E GitHub App, Lese-/Schreib-API
+- [ ] 1F Veröffentlichungsaufträge, Konflikte, Workflow-Status
+- [ ] 1G generischer Formularrenderer
+- [ ] 1H Medienverwaltung
+- [ ] 1I News
+- [ ] 1J Galerien
+- [ ] 1K Navigation
+- [ ] 1L Seiten, Layouts, Unterseiten
+- [ ] 1M öffentliche Links
+- [ ] 1N Mannschaften
+- [ ] 1O Screenshot-Import
+- [ ] 1P Ewige Rangliste
+- [ ] 1Q Link Management
+- [ ] 1R automatischer Import / Konflikte
+- [ ] 1S Dashboard, Audit, Systemstatus
+- [ ] 1T Gesamttest
+- [ ] 1U produktive Domain
+- [ ] 1V Ablösung Pages CMS und öffentlicher Redaktionsseiten

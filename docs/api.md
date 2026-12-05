@@ -1,0 +1,5 @@
+# API-Vertrag (Entwurf)
+Alle Clientoperationen authentifiziert, aktive Profile und Rechte in DB prüfen; standardmäßig verweigern. Keine Client-Übermittlung von GitHub-Token oder beliebigen Dateipfaden. 
+GET /me -> profile, permissions. GET /drafts -> erlaubte Entwürfe. POST /drafts -> module, objectKey, content, baseRevision, expectedVersion. Rückgabe Entwurf mit Version; bei Konflikt HTTP 409. DELETE /drafts/:id -> Berechtigungsprüfung.
+POST /publications -> Entwurf-ID, Version, idempotencyKey, optional scheduleAt. Server bestimmt Pfade aus Schema, prüft Recht & Basisrevision, speichert unveränderlichen Snapshot. Worker prüft erneut Profil & Rechte, lädt Assets, erstellt atomaren Commit (non-force), verfolgt Folge-Workflows und Live-Commit. Bei unklarer Antwort erst abgleichen statt wiederholen. Keine Veröffentlichung implementieren, bevor GitHub App und Test-Repository vorhanden sind.
+Mannschafts-Scopes später separat in Rechteprüfung; unscoped und scoped nicht verwechseln. Keine ungeprüften OCR-Ergebnisse veröffentlichen. Audit serverseitig.

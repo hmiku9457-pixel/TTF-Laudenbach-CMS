@@ -1,0 +1,11 @@
+# CMS-Direktimport
+
+Die beiden Redaktionswerkzeuge übergeben ausschließlich den geprüften Datenblock an eine separate Speicherseite. Sie enthält keine externen Skripte und verwendet eine restriktive Content-Security-Policy. Der Benutzer muss die Speicherung ausdrücklich auslösen.
+
+OAuth: Die Seite fragt die dokumentierte Protected-Resource-Metadata ab und akzeptiert ausschließlich den HTTPS-Origin app.pagescms.org. Eine Anmeldung ist nur möglich, falls der Dienst Browser-CORS, öffentliche Clients, dynamische Clientregistrierung und PKCE S256 tatsächlich unterstützt. Kein Client-Secret, keine statischen Tokens im Repository. OAuth-Zustand und PKCE-Verifier sind kurzzeitig im SessionStorage des Tabs, Access-Token ausschließlich im Arbeitsspeicher. Alternative für eigene berechtigte Nutzer: kurzlebiger, auf das Repository eingeschränkter Pages-CMS-API-Token mit read/write. Bei fehlender CORS-Freigabe funktioniert auch die Token-Variante nicht; der manuelle CMS-Weg bleibt unverändert verfügbar.
+
+REST: festes Repository und Branch main, zwei freigegebene Dateinamen aus .pages.yml. Revision vor jedem PUT prüfen, Idempotency-Key mitsenden. Vor Überschreiben eines nichtleeren Blocks muss der vorige GitHub-Importlauf erfolgreich sein. Bei unklarer Antwort keinen zweiten PUT auslösen; aktuellen GitHub-Dateistand und Workflow prüfen. Dieser Vorabcheck ist keine verteilte Sperre; parallele manuelle Eingaben oder Schreibvorgänge können weiterhin kollidieren, die API-Revision schützt vor dem Überschreiben einer zwischenzeitlich geänderten Datei. GitHub-Workflow bleibt für Datenvalidierung verantwortlich. Keine automatischen Schreibvorgänge nach Anmeldung.
+
+Öffentliche Rangliste: Die saisonale Vollständigkeitsanzeige zählt nur im Spielplan mit Ergebnis belegte Erwachsenenbegegnungen nach Masterstichtag ohne zugehörigen Delta-/Archivbericht. Geplante Begegnungen und rein technische Prüfhinweise werden nicht öffentlich als fehlende gespielte Partien ausgegeben. Der interne Prüf- und sichere Exportstichtag bleiben unverändert.
+
+Live-Anmeldung und CORS können ohne gültige Nutzerautorisierung nicht abschließend geprüft werden. Der lokale API-Test verwendet simulierte HTTP-Antworten.

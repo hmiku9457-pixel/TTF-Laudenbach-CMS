@@ -1,0 +1,394 @@
+media:
+  - name: news_images
+    label: News-Bilder
+    input: assets/images/news
+    output: /assets/images/news
+    extensions:
+      - jpg
+      - jpeg
+      - png
+      - webp
+    categories:
+      - image
+    rename: safe
+    commit:
+      templates:
+        create: "News-Bild hinzufügen: {filename}"
+        update: "News-Bild aktualisieren: {filename}"
+        delete: "News-Bild löschen: {filename}"
+        rename: "News-Bild umbenennen: {oldFilename} -> {newFilename}"
+
+  - {"name":"documents_media","label":"PDF-Dokumente","input":"pages/dokumente","output":"/pages/dokumente","extensions":["pdf"],"categories":["document"],"rename":"safe"}
+
+  - {"name":"site_images","label":"Webseitenbilder","input":"assets/images/site","output":"/assets/images/site","extensions":["jpg","jpeg","png","webp"],"categories":["image"],"rename":"safe"}
+  - {"name":"gallery_images","label":"Galeriebilder","input":"assets/images/gallery","output":"/assets/images/gallery","extensions":["jpg","jpeg","png","webp","gif"],"categories":["image"],"rename":"safe"}
+
+components:
+  news_text:
+    type: object
+    label: Text
+    fields:
+      - name: alignment
+        label: Textausrichtung
+        type: select
+        required: true
+        default: left
+        options:
+          values:
+            - name: left
+              label: Linksbündig
+            - name: center
+              label: Zentriert
+      - name: body
+        label: Text
+        type: rich-text
+        required: true
+        options:
+          format: markdown
+          switcher: false
+          media: news_images
+          extensions: [jpg, jpeg, png, webp]
+          categories: [image]
+          rename: safe
+
+  news_two_columns:
+    type: object
+    label: Zwei Spalten
+    fields:
+      - name: left
+        label: Linke Spalte
+        type: rich-text
+        required: true
+        options:
+          format: markdown
+          switcher: false
+          media: news_images
+          extensions: [jpg, jpeg, png, webp]
+          categories: [image]
+          rename: safe
+      - name: right
+        label: Rechte Spalte
+        type: rich-text
+        required: true
+        options:
+          format: markdown
+          switcher: false
+          media: news_images
+          extensions: [jpg, jpeg, png, webp]
+          categories: [image]
+          rename: safe
+
+  news_event:
+    type: object
+    label: Eventankündigung
+    fields:
+      - name: title
+        label: Event
+        type: string
+        required: true
+        options:
+          maxlength: 160
+      - name: date
+        label: Datum
+        type: date
+        required: true
+        default: ""
+        options:
+          format: "yyyy-MM-dd"
+      - name: time
+        label: Uhrzeit
+        type: string
+        required: false
+        description: "Optional, Format HH:MM, zum Beispiel 18:30."
+        pattern:
+          regex: "^$|^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          message: "Bitte eine Uhrzeit im Format HH:MM eingeben."
+      - name: location
+        label: Ort
+        type: string
+        required: false
+        options:
+          maxlength: 180
+      - name: description
+        label: Beschreibung
+        type: rich-text
+        required: false
+        options:
+          format: markdown
+          switcher: false
+          media: news_images
+          extensions: [jpg, jpeg, png, webp]
+          categories: [image]
+          rename: safe
+
+  news_divider:
+    type: object
+    label: Trenner
+    fields:
+      - name: enabled
+        type: boolean
+        default: true
+        hidden: true
+
+  news_spacer:
+    type: object
+    label: Abstand
+    fields:
+      - name: size
+        label: Größe
+        type: select
+        required: true
+        default: medium
+        options:
+          values:
+            - name: small
+              label: Klein
+            - name: medium
+              label: Mittel
+            - name: large
+              label: Groß
+
+  page_text: {"type":"object","label":"Text","fields":[{"name":"alignment","label":"Textausrichtung","type":"select","required":true,"default":"left","options":{"values":[{"name":"left","label":"Linksbündig"},{"name":"center","label":"Zentriert"}]}},{"name":"body","label":"Text","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}}]}
+  page_columns: {"type":"object","label":"Zwei Spalten","fields":[{"name":"left","label":"Linke Spalte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}},{"name":"right","label":"Rechte Spalte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}}]}
+  page_image: {"type":"object","label":"Einzelbild","fields":[{"name":"src","label":"Bild","type":"image","required":true,"options":{"media":"site_images"}},{"name":"alt","label":"Bildbeschreibung","type":"string","required":true},{"name":"caption","label":"Bildunterschrift","type":"string"}]}
+  page_button: {"type":"object","label":"Schaltfläche (externe Webseite)","fields":[{"name":"label","label":"Beschriftung","type":"string","required":true},{"name":"url","label":"Webadresse","type":"string","required":true,"pattern":{"regex":"^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]}
+  page_download: {"type":"object","label":"PDF-Download","fields":[{"name":"label","label":"Beschriftung","type":"string","required":true},{"name":"path","label":"PDF-Datei","type":"file","required":true,"options":{"media":"documents_media"}}]}
+  page_notice: {"type":"object","label":"Hinweisbox","fields":[{"name":"title","label":"Überschrift","type":"string","required":true},{"name":"body","label":"Text","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}}]}
+
+  page_three_columns: {"type":"object","label":"Drei Spalten","fields":[{"name":"left","label":"Linke Spalte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}},{"name":"middle","label":"Mittlere Spalte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}},{"name":"right","label":"Rechte Spalte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":"site_images"}}]}
+  page_heading: {"type":"object","label":"Überschrift","fields":[{"name":"title","label":"Überschrift","type":"string","required":true}]}
+  page_gallery: {"type":"object","label":"Bilderreihe","fields":[{"name":"images","label":"Bilder","type":"object","list":true,"options":{"summary":"{alt}"},"fields":[{"name":"src","label":"Bild","type":"image","required":true,"options":{"media":"site_images"}},{"name":"alt","label":"Bildbeschreibung","type":"string","required":true}]}]}
+
+  fixed_home_news_training: {"type":"object","label":"Neuigkeiten und Training (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_home_games_contact: {"type":"object","label":"Spiele und Kontakt (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_club_current: {"type":"object","label":"Vereinsvorstellung und Ausschuss (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_club_history: {"type":"object","label":"Historische Mitglieder (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_club_chair_history: {"type":"object","label":"Vorstandsverlauf (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_training_venues_training: {"type":"object","label":"Spiellokale und Training (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_training_teams: {"type":"object","label":"Mannschaftslinks (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_membership_fees: {"type":"object","label":"Mitgliedsbeiträge (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_membership_join: {"type":"object","label":"Information und Beitritt (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_sponsors_heading: {"type":"object","label":"Überschrift (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_sponsors_sponsors: {"type":"object","label":"Sponsorenliste (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_documents_heading: {"type":"object","label":"Überschrift und Einleitung (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_documents_documents: {"type":"object","label":"Dokumentenlinks (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_links_heading: {"type":"object","label":"Überschrift (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_links_tt: {"type":"object","label":"Tischtennis (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_links_sports: {"type":"object","label":"Sport allgemein (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_links_other: {"type":"object","label":"Dies und das (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_links_sponsors: {"type":"object","label":"Sponsoren (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+
+content:
+  - name: news
+    label: Neuigkeiten
+    type: collection
+    path: content/news
+    format: yaml-frontmatter
+    subfolders: false
+    filename:
+      template: "{title}.md"
+      field: false
+    operations:
+      create: true
+      rename: false
+      delete: true
+    view:
+      fields:
+        - title
+        - publish_at
+        - summary
+      primary: title
+      sort:
+        - publish_at
+        - title
+      search:
+        - title
+        - summary
+      default:
+        sort: publish_at
+        order: desc
+    commit:
+      templates:
+        create: "News erstellen: {filename}"
+        update: "News aktualisieren: {filename}"
+        delete: "News löschen: {filename}"
+    fields:
+      - name: title
+        label: Titel
+        type: string
+        required: true
+        description: "Titel des Artikels. Beim Erstellen wird daraus automatisch der dauerhafte Dateiname erzeugt."
+      - name: publish_at
+        label: Veröffentlichung
+        type: date
+        required: true
+        description: "Standard ist der aktuelle Zeitpunkt. Ein zukünftiger Zeitpunkt plant die Veröffentlichung über den bestehenden GitHub-Workflow."
+        options:
+          time: true
+          format: "yyyy-MM-dd'T'HH:mm"
+          step: 60
+      - name: summary
+        label: Kurzbeschreibung
+        type: text
+        required: false
+        description: "Optionaler Teaser für Slider, Übersicht und SEO. Leer lassen, damit automatisch ein Teaser aus dem Artikelinhalt erzeugt wird."
+        options:
+          maxlength: 320
+      - name: image
+        label: Titelbild
+        type: image
+        required: true
+        description: "Titelbild für Artikel, News-Übersicht und Slider."
+        options:
+          media: news_images
+          extensions: [jpg, jpeg, png, webp]
+          categories: [image]
+          rename: safe
+      - name: image_alt
+        label: Bildbeschreibung
+        type: string
+        required: true
+        description: "Kurze sachliche Beschreibung des Titelbilds für Barrierefreiheit."
+        options:
+          maxlength: 240
+      - name: sections
+        label: Artikelinhalt
+        type: block
+        required: true
+        list: true
+        blockKey: type
+        description: "Artikel aus frei sortierbaren Inhaltsblöcken aufbauen. Die Eventankündigung ist vollständig optional und nur für passende Veranstaltungs-News gedacht."
+        blocks:
+          - name: text
+            component: news_text
+          - name: two_columns
+            component: news_two_columns
+          - name: event
+            component: news_event
+          - name: divider
+            component: news_divider
+          - name: spacer
+            component: news_spacer
+
+
+  - {"name":"club_content","label":"Verein & Spielbetrieb","type":"group","items":[{"name":"club","label":"Unser Verein","type":"file","path":"content/site/club.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"intro","label":"Vereinsgeschichte","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":false}},{"name":"board","label":"Ausschuss","type":"object","list":true,"fields":[{"name":"role","label":"Funktion","type":"string","required":true},{"name":"names","label":"Personen","type":"string","list":true}]},{"name":"honor","label":"Ehrenmitglieder","type":"object","list":true,"fields":[{"name":"role","label":"Funktion","type":"string","required":true},{"name":"name","label":"Name","type":"string","required":true}]},{"name":"founders","label":"Gründungsmitglieder 1969","type":"string","list":true},{"name":"members","label":"Mitglieder 1975","type":"string","list":true},{"name":"history","label":"Vorstandsverlauf","type":"object","list":true,"fields":[{"name":"period","label":"Amtszeit","type":"string","required":true},{"name":"chair","label":"Vorsitzender / Abteilungsleiter","type":"string","required":true},{"name":"deputy","label":"Stellvertretung","type":"string","required":true}]}]},{"name":"training","label":"Training & Spiellokale","type":"file","path":"content/site/training.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"intro","label":"Einleitung","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":false}},{"name":"notice","label":"Trainingshinweis","type":"text"},{"name":"hall1","label":"Spiellokal 1","type":"object","fields":[{"name":"name","label":"Name","type":"string","required":true},{"name":"street","label":"Straße","type":"string","required":true},{"name":"city","label":"PLZ und Ort","type":"string","required":true},{"name":"changing","label":"Umkleiden","type":"string"},{"name":"showers","label":"Duschen","type":"string"},{"name":"map_url","label":"Google-Maps-Einbettungslink","type":"string","description":"Nur Google-Maps-Embed-Link; leer lassen, wenn keine Karte angezeigt werden soll."}]},{"name":"hall2","label":"Spiellokal 2","type":"object","fields":[{"name":"name","label":"Name","type":"string","required":true},{"name":"street","label":"Straße","type":"string","required":true},{"name":"city","label":"PLZ und Ort","type":"string","required":true},{"name":"changing","label":"Umkleiden","type":"string"},{"name":"showers","label":"Duschen","type":"string"},{"name":"map_url","label":"Google-Maps-Einbettungslink","type":"string","description":"Nur Google-Maps-Embed-Link; leer lassen, wenn keine Karte angezeigt werden soll."}]},{"name":"times","label":"Trainingszeiten","type":"object","list":true,"fields":[{"name":"day","label":"Wochentag","type":"select","required":true,"options":{"values":["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"]}},{"name":"group","label":"Trainingsgruppe","type":"select","required":true,"options":{"values":["Jugend","Erwachsene","Alle"]}},{"name":"time","label":"Beginn (HH:MM)","type":"string","required":true,"pattern":{"regex":"^([01][0-9]|2[0-3]):[0-5][0-9]$","message":"Bitte HH:MM eingeben."}},{"name":"hall","label":"Spiellokal","type":"select","required":true,"options":{"values":[{"name":"1","label":"Spiellokal 1"},{"name":"2","label":"Spiellokal 2"}]}}]}]},{"name":"teams","label":"Mannschaften","type":"file","path":"content/site/teams.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"herren1","label":"Herren I","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"herren2","label":"Herren II","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"herren3","label":"Herren III","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"herren4","label":"Herren IV","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"herren5","label":"Herren V","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"jugend1","label":"Jugend I","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]},{"name":"jugend2","label":"Jugend II","type":"object","fields":[{"name":"captain","label":"Mannschaftsführer / Ansprechpartner","type":"string"},{"name":"photo","label":"Mannschaftsfoto","type":"image","options":{"media":"site_images"}},{"name":"photo_alt","label":"Bildbeschreibung","type":"string"}]}]},{"name":"membership","label":"Vereinsmitgliedschaft","type":"file","path":"content/site/membership.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"fees","label":"Jahresbeiträge","type":"object","list":true,"fields":[{"name":"category","label":"Mitgliedschaft","type":"string","required":true},{"name":"note","label":"Zusatz","type":"string"},{"name":"amount","label":"Beitrag in Euro","type":"number","required":true,"options":{"min":0}}]},{"name":"intro","label":"Text zur Mitgliedschaft","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":false}}]},{"name":"sponsors","label":"Sponsoren","type":"file","path":"content/site/sponsors.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"items","label":"Sponsoren","type":"object","list":true,"fields":[{"name":"name","label":"Bezeichnung","type":"string","required":true},{"name":"url","label":"Webadresse","type":"string","required":true,"pattern":{"regex":"^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]}]},{"name":"links","label":"Links","type":"file","path":"content/site/links.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"tt","label":"Tischtennis","type":"object","list":true,"fields":[{"name":"name","label":"Bezeichnung","type":"string","required":true},{"name":"url","label":"Webadresse","type":"string","required":true,"pattern":{"regex":"^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]},{"name":"sports","label":"Sport allgemein","type":"object","list":true,"fields":[{"name":"name","label":"Bezeichnung","type":"string","required":true},{"name":"url","label":"Webadresse","type":"string","required":true,"pattern":{"regex":"^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]},{"name":"other","label":"Dies und das","type":"object","list":true,"fields":[{"name":"name","label":"Bezeichnung","type":"string","required":true},{"name":"url","label":"Webadresse","type":"string","required":true,"pattern":{"regex":"^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]}]}]}
+  - {"name":"media_content","label":"Galerie & Dokumente","type":"group","items":[{"name":"albums","label":"Fotoalben","type":"file","path":"content/site/albums.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"albums","label":"Fotoalben (Reihenfolge auf der Webseite)","type":"object","list":true,"fields":[{"name":"id","label":"Feste Album-ID (optional für neue Alben)","type":"string","readonly":true,"description":"Bestehende ID zur Erhaltung der Galerieadresse; neue Alben bekommen automatisch eine ID aus dem Titel."},{"name":"title","label":"Albumtitel","type":"string","required":true},{"name":"date","label":"Datum","type":"date","options":{"format":"yyyy-MM-dd"}},{"name":"description","label":"Beschreibung","type":"text"},{"name":"images","label":"Fotos (Mehrfachauswahl und Upload)","type":"image","description":"Mehrere Bilder gleichzeitig auswählen oder hochladen; anschließend per Drag & Drop sortieren. Individuelle Bildbeschreibungen sind unten optional möglich.","options":{"media":"gallery_images","multiple":true,"unique":true,"rename":"random"}},{"name":"image_descriptions","label":"Individuelle Bildbeschreibungen (optional)","type":"object","list":true,"description":"Nur für Fotos mit einer eigenen Beschreibung nötig. Wähle ein bereits im Album enthaltenes Foto aus.","fields":[{"name":"src","label":"Foto auswählen","type":"image","required":true,"options":{"media":"gallery_images"}},{"name":"alt","label":"Bildbeschreibung","type":"string","required":true}]}],"options":{"summary":"{title}"}}]},{"name":"documents","label":"Dokumente","type":"file","path":"content/site/documents.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"statutes","label":"Satzung","type":"file","required":true,"options":{"media":"documents_media"}},{"name":"join","label":"Beitrittserklärung","type":"file","required":true,"options":{"media":"documents_media"}},{"name":"extra","label":"Weitere Dokumente","type":"object","list":true,"fields":[{"name":"title","label":"Bezeichnung","type":"string","required":true},{"name":"path","label":"PDF-Datei","type":"file","required":true,"options":{"media":"documents_media"}}]}]},{"name":"newsletter","label":"Newsletter","type":"file","path":"content/site/newsletter.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"title","label":"Überschrift","type":"string","required":true},{"name":"sections","label":"Inhalt","type":"block","list":true,"blockKey":"type","blocks":[{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]}]}]}
+  - {"name":"site_structure","label":"Webseitenaufbau","type":"group","items":[{"name":"layouts","label":"Seiten gestalten","type":"file","path":"content/site/layouts.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"home","label":"Startseite","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_news_training","component":"fixed_home_news_training"},{"name":"fixed_games_contact","component":"fixed_home_games_contact"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"club","label":"Unser Verein","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_current","component":"fixed_club_current"},{"name":"fixed_history","component":"fixed_club_history"},{"name":"fixed_chair_history","component":"fixed_club_chair_history"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"training","label":"Aktiver Spielbetrieb","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_venues_training","component":"fixed_training_venues_training"},{"name":"fixed_teams","component":"fixed_training_teams"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"membership","label":"Vereinsmitgliedschaft","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_fees","component":"fixed_membership_fees"},{"name":"fixed_join","component":"fixed_membership_join"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"sponsors","label":"Sponsoren","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_heading","component":"fixed_sponsors_heading"},{"name":"fixed_sponsors","component":"fixed_sponsors_sponsors"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"documents","label":"Dokumente","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_heading","component":"fixed_documents_heading"},{"name":"fixed_documents","component":"fixed_documents_documents"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]},{"name":"links","label":"Links","type":"object","fields":[{"name":"sections","label":"Seitenaufbau","type":"block","list":true,"blockKey":"type","description":"Feste Bereiche und eigene Inhalte direkt in der gewünschten Reihenfolge anordnen. Neue Blöcke über Hinzufügen einfügen. Feste Bereiche bleiben erhalten, auch wenn sie versehentlich entfernt werden.","blocks":[{"name":"fixed_heading","component":"fixed_links_heading"},{"name":"fixed_tt","component":"fixed_links_tt"},{"name":"fixed_sports","component":"fixed_links_sports"},{"name":"fixed_other","component":"fixed_links_other"},{"name":"fixed_sponsors","component":"fixed_links_sponsors"},{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]},{"name":"width","label":"Breite der eigenen Inhaltsblöcke","type":"select","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]},"description":"Gilt nur für neu hinzugefügte Inhalte, nicht für die festen Funktionsbereiche."}]}]},{"name":"custom_pages","label":"Eigene Unterseiten","type":"collection","path":"content/custom-pages","format":"json","subfolders":false,"filename":{"template":"{title}.json","field":false},"operations":{"create":true,"rename":false,"delete":true},"view":{"fields":["title","published"],"primary":"title","search":["title"],"sort":["title"]},"fields":[{"name":"title","label":"Seitentitel","type":"string","required":true},{"name":"description","label":"Kurzbeschreibung (Suchmaschinen)","type":"text","options":{"maxlength":320}},{"name":"published","label":"Veröffentlichen","type":"boolean","default":false,"description":"Nur aktivierte Seiten werden auf der Website erzeugt. Entwürfe im öffentlichen GitHub-Repository sind dennoch einsehbar."},{"name":"auto_menu","label":"Automatisch im Hauptmenü anzeigen","type":"boolean","default":false,"description":"Alternativ die Seite über Navigation & Footer an beliebiger Stelle verlinken."},{"name":"nav_label","label":"Menübezeichnung (optional)","type":"string"},{"name":"width","label":"Inhaltsbreite","type":"select","default":"full","options":{"values":[{"name":"full","label":"Volle Breite"},{"name":"narrow","label":"Lesebreite"}]}},{"name":"sections","label":"Seiteninhalt","type":"block","list":true,"blockKey":"type","blocks":[{"name":"text","component":"page_text"},{"name":"two_columns","component":"page_columns"},{"name":"event","component":"news_event"},{"name":"image","component":"page_image"},{"name":"button","component":"page_button"},{"name":"download","component":"page_download"},{"name":"notice","component":"page_notice"},{"name":"divider","component":"news_divider"},{"name":"spacer","component":"news_spacer"},{"name":"three_columns","component":"page_three_columns"},{"name":"heading","component":"page_heading"},{"name":"gallery","component":"page_gallery"}]}]},{"name":"navigation","label":"Navigation & Footer","type":"file","path":"content/site/navigation.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"menu","label":"Hauptmenü","type":"object","list":true,"options":{"summary":"{target}"},"fields":[{"name":"target","label":"Ziel","type":"select","required":true,"options":{"values":[{"name":"home","label":"Startseite"},{"name":"club","label":"Unser Verein"},{"name":"training","label":"Aktiver Spielbetrieb"},{"name":"membership","label":"Vereinsmitgliedschaft"},{"name":"documents","label":"Dokumente"},{"name":"gallery","label":"Historische Fotos"},{"name":"newsletter","label":"Newsletter"},{"name":"statutes","label":"Satzung"},{"name":"join","label":"Mitgliedschaft"},{"name":"sponsors","label":"Sponsoren"},{"name":"links","label":"Links"},{"name":"news","label":"Neuigkeiten"},{"name":"contact","label":"Kontakt"},{"name":"imprint","label":"Impressum"},{"name":"privacy","label":"Datenschutz"},{"name":"ranking","label":"Ewige Rangliste"},{"name":"herren1","label":"1. Herrenmannschaft"},{"name":"herren2","label":"2. Herrenmannschaft"},{"name":"herren3","label":"3. Herrenmannschaft"},{"name":"herren4","label":"4. Herrenmannschaft"},{"name":"herren5","label":"5. Herrenmannschaft"},{"name":"jugend1","label":"1. Jugendmannschaft"},{"name":"jugend2","label":"2. Jugendmannschaft"},{"name":"custom","label":"Eigene Unterseite"},{"name":"external","label":"Externe Webseite"}]}},{"name":"label","label":"Eigene Beschriftung (optional)","type":"string"},{"name":"custom_page","label":"Eigene Unterseite auswählen","type":"reference","options":{"collection":"custom_pages","value":"{path}","label":"{primary}"},"description":"Nur verwenden, wenn als Ziel Eigene Unterseite gewählt wurde."},{"name":"url","label":"Externe Webadresse","type":"string","description":"Nur verwenden, wenn als Ziel Externe Webseite gewählt wurde.","pattern":{"regex":"^$|^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}},{"name":"children","label":"Untermenü","type":"object","list":true,"options":{"summary":"{target}"},"fields":[{"name":"target","label":"Ziel","type":"select","required":true,"options":{"values":[{"name":"home","label":"Startseite"},{"name":"club","label":"Unser Verein"},{"name":"training","label":"Aktiver Spielbetrieb"},{"name":"membership","label":"Vereinsmitgliedschaft"},{"name":"documents","label":"Dokumente"},{"name":"gallery","label":"Historische Fotos"},{"name":"newsletter","label":"Newsletter"},{"name":"statutes","label":"Satzung"},{"name":"join","label":"Mitgliedschaft"},{"name":"sponsors","label":"Sponsoren"},{"name":"links","label":"Links"},{"name":"news","label":"Neuigkeiten"},{"name":"contact","label":"Kontakt"},{"name":"imprint","label":"Impressum"},{"name":"privacy","label":"Datenschutz"},{"name":"ranking","label":"Ewige Rangliste"},{"name":"herren1","label":"1. Herrenmannschaft"},{"name":"herren2","label":"2. Herrenmannschaft"},{"name":"herren3","label":"3. Herrenmannschaft"},{"name":"herren4","label":"4. Herrenmannschaft"},{"name":"herren5","label":"5. Herrenmannschaft"},{"name":"jugend1","label":"1. Jugendmannschaft"},{"name":"jugend2","label":"2. Jugendmannschaft"},{"name":"custom","label":"Eigene Unterseite"},{"name":"external","label":"Externe Webseite"}]}},{"name":"label","label":"Eigene Beschriftung (optional)","type":"string"},{"name":"custom_page","label":"Eigene Unterseite auswählen","type":"reference","options":{"collection":"custom_pages","value":"{path}","label":"{primary}"},"description":"Nur verwenden, wenn als Ziel Eigene Unterseite gewählt wurde."},{"name":"url","label":"Externe Webadresse","type":"string","description":"Nur verwenden, wenn als Ziel Externe Webseite gewählt wurde.","pattern":{"regex":"^$|^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]}]},{"name":"footer","label":"Footer-Links","type":"object","list":true,"options":{"summary":"{target}"},"description":"Kontakt, Impressum und Datenschutz werden bei Bedarf automatisch ergänzt.","fields":[{"name":"target","label":"Ziel","type":"select","required":true,"options":{"values":[{"name":"home","label":"Startseite"},{"name":"club","label":"Unser Verein"},{"name":"training","label":"Aktiver Spielbetrieb"},{"name":"membership","label":"Vereinsmitgliedschaft"},{"name":"documents","label":"Dokumente"},{"name":"gallery","label":"Historische Fotos"},{"name":"newsletter","label":"Newsletter"},{"name":"statutes","label":"Satzung"},{"name":"join","label":"Mitgliedschaft"},{"name":"sponsors","label":"Sponsoren"},{"name":"links","label":"Links"},{"name":"news","label":"Neuigkeiten"},{"name":"contact","label":"Kontakt"},{"name":"imprint","label":"Impressum"},{"name":"privacy","label":"Datenschutz"},{"name":"ranking","label":"Ewige Rangliste"},{"name":"herren1","label":"1. Herrenmannschaft"},{"name":"herren2","label":"2. Herrenmannschaft"},{"name":"herren3","label":"3. Herrenmannschaft"},{"name":"herren4","label":"4. Herrenmannschaft"},{"name":"herren5","label":"5. Herrenmannschaft"},{"name":"jugend1","label":"1. Jugendmannschaft"},{"name":"jugend2","label":"2. Jugendmannschaft"},{"name":"custom","label":"Eigene Unterseite"},{"name":"external","label":"Externe Webseite"}]}},{"name":"label","label":"Eigene Beschriftung (optional)","type":"string"},{"name":"custom_page","label":"Eigene Unterseite auswählen","type":"reference","options":{"collection":"custom_pages","value":"{path}","label":"{primary}"},"description":"Nur verwenden, wenn als Ziel Eigene Unterseite gewählt wurde."},{"name":"url","label":"Externe Webadresse","type":"string","description":"Nur verwenden, wenn als Ziel Externe Webseite gewählt wurde.","pattern":{"regex":"^$|^https?://\\S+$","message":"Bitte vollständige Webadresse eingeben."}}]},{"name":"copyright","label":"Copyright-Name","type":"string","required":true},{"name":"show_sponsors","label":"Sponsoren im Footer anzeigen","type":"boolean","default":true}]},{"name":"settings","label":"Seiteneinstellungen","type":"file","path":"content/site/settings.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"subtitle","label":"Willkommenstext im Header","type":"string","required":true}]}]}
+  - {"name":"legal_group","label":"Rechtliche Angaben","type":"group","items":[{"name":"legal","label":"Impressum & Datenschutz","type":"file","path":"content/site/legal.json","format":"json","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"imprint","label":"Impressum","type":"object","fields":[{"name":"name","label":"Vereinsname / Rechtsform","type":"string","required":true},{"name":"address","label":"Anschrift","type":"string","required":true,"list":true},{"name":"board","label":"Vertretungsberechtigte","type":"string","required":true,"list":true},{"name":"email","label":"Kontakt-E-Mail","type":"string","required":true},{"name":"register_court","label":"Registergericht","type":"string","description":"Nur verifizierte Angaben eintragen."},{"name":"register_number","label":"Registernummer","type":"string"},{"name":"responsible","label":"Inhaltlich Verantwortliche","type":"string","required":true,"list":true},{"name":"responsible_address","label":"Anschrift der Verantwortlichen","type":"string","required":true,"list":true},{"name":"additional","label":"Weitere Hinweise","type":"rich-text","required":false,"options":{"format":"markdown","switcher":false,"media":false}}]},{"name":"privacy","label":"Datenschutzerklärung","type":"rich-text","required":true,"options":{"format":"markdown","switcher":false,"media":false}}]}]}
+  - {"name":"publication_help","label":"Vorschau & Veröffentlichungsstatus","type":"file","path":"docs/cms-status.md","format":"yaml-frontmatter","operations":{"create":false,"rename":false,"delete":false},"fields":[{"name":"title","label":"Titel","type":"string","readonly":true},{"name":"body","label":"Anleitung und Statuslinks","type":"rich-text","readonly":true,"options":{"format":"markdown","switcher":false,"media":false}}]}
+
+  - name: documentation
+    label: Dokumentation
+    type: group
+    items:
+      - name: editorial_guide
+        label: Redaktionshandbuch
+        type: file
+        path: docs/redaktion.md
+        format: yaml-frontmatter
+        operations:
+          create: false
+          rename: false
+          delete: false
+        fields:
+          - name: title
+            label: Dokumenttitel
+            type: string
+            readonly: true
+          - name: body
+            label: Redaktionshandbuch
+            type: rich-text
+            readonly: true
+            options:
+              format: markdown
+              switcher: false
+              media: false
+      - name: technical_guide
+        label: Technikdokumentation
+        type: file
+        path: docs/technik.md
+        format: yaml-frontmatter
+        operations:
+          create: false
+          rename: false
+          delete: false
+        fields:
+          - name: title
+            label: Dokumenttitel
+            type: string
+            readonly: true
+          - name: body
+            label: Technikdokumentation
+            type: rich-text
+            readonly: true
+            options:
+              format: markdown
+              switcher: false
+              media: false
+
+  - name: screenshot_import
+    label: Screenshot-Import
+    type: file
+    path: content/screenshot-import/aktuell.json
+    format: json
+    operations:
+      create: false
+      rename: false
+      delete: false
+    fields:
+      - name: payload
+        label: Geprüfter Datenblock
+        type: text
+        description: "Screenshot-Import unter https://www.ttf-laudenbach.de/pages/screenshot-import.html öffnen, Daten prüfen, kopieren und hier einfügen. Speichern startet die serverseitige Prüfung. Keine Screenshots oder privaten Daten einfügen."
+
+  - name: ranglisten_import
+    label: Ranglisten-Import
+    type: file
+    path: content/ranglisten-import/aktuell.json
+    format: json
+    operations:
+      create: false
+      rename: false
+      delete: false
+    fields:
+      - name: payload
+        label: Geprüfte Aufstellungen
+        type: text
+        description: "Unter https://www.ttf-laudenbach.de/pages/ranglisten-import.html die tatsächlichen TTF-Aufstellungen prüfen, Datenblock kopieren und hier speichern. Keine Bilder einfügen."
+
+  - name: importwerkzeuge
+    label: Redaktionswerkzeuge
+    type: file
+    path: docs/importwerkzeuge.md
+    format: yaml-frontmatter
+    operations:
+      create: false
+      rename: false
+      delete: false
+    fields:
+      - name: title
+        label: Titel
+        type: string
+        readonly: true
+      - name: body
+        label: Importwerkzeuge
+        type: rich-text
+        readonly: true
+        options:
+          format: markdown
+          switcher: false
+          media: false
+
+settings:
+  content:
+    merge: true
+  commit:
+    identity: app
+
+actions:
+  - name: visual-preview
+    label: Vorschau und Inhaltsprüfung
+    workflow: cms-preview.yml
+    ref: current
+    confirm: false
+    cancelable: false
