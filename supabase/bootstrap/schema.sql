@@ -86,6 +86,7 @@ begin
 end $$;
 revoke all on sequence public.audit_log_id_seq from public, anon, authenticated;
 grant usage,select on sequence public.audit_log_id_seq to service_role;
+revoke update,delete on public.audit_log from service_role;
 -- No authenticated/anon policies intentionally: Edge Functions are the sole access path.
 insert into public.permissions(code,module,action)
  select m||'.'||a,m,a from unnest(array['news','galleries','navigation','pages','links','teams','results','tables','schedules','ranking','link-management','media']) m
@@ -121,13 +122,13 @@ revoke all on function public.cms_permissions(uuid) from public,anon,authenticat
 grant execute on function public.cms_permissions(uuid) to service_role;
 -- Server-authoritative module/object mapping. Object keys are logical IDs, never paths.
 create function public.cms_valid_object(p_module text,p_key text)
-returns boolean language sql immutable security invoker set search_path='' as $
+returns boolean language sql immutable security invoker set search_path='' as $$
  select case p_module
- when 'news' then p_key ~ '^news:[a-z0-9][a-z0-9_-]{0,119}
+ when 'news' then p_key ~ '^news:[a-z0-9][a-z0-9_-]{0,119}$'
  when 'galleries' then p_key='albums:single'
  when 'navigation' then p_key='navigation:single'
  when 'pages' then p_key in ('club:single','training:single','membership:single','sponsors:single','documents:single','newsletter:single','layouts:single','settings:single','legal:single')
-      or p_key ~ '^custom_pages:[a-z0-9][a-z0-9_-]{0,119}
+      or p_key ~ '^custom_pages:[a-z0-9][a-z0-9_-]{0,119}$'
  when 'links' then p_key='links:single'
  when 'teams' then p_key='teams:single'
  when 'results' then p_key='results:batch'
@@ -136,20 +137,20 @@ returns boolean language sql immutable security invoker set search_path='' as $
  when 'ranking' then p_key='ranking:batch'
  when 'link-management' then p_key='sources:single'
  else false end
-$;
+$$;
 revoke all on function public.cms_valid_object(text,text) from public,anon,authenticated;
 grant execute on function public.cms_valid_object(text,text) to service_role;
 create function public.cms_list_drafts(p_user uuid)
-returns setof public.drafts language sql stable security invoker set search_path='' as $
+returns setof public.drafts language sql stable security invoker set search_path='' as $$
  select d.* from public.drafts d
  where exists(select 1 from public.cms_permissions(p_user) p where p.code=d.module||'.read')
  and (d.owner_id=p_user or exists(select 1 from public.cms_permissions(p_user) p where p.code=d.module||'.publish'))
  order by d.updated_at desc limit 200
-$;
+$$;
 revoke all on function public.cms_list_drafts(uuid) from public,anon,authenticated;
 grant execute on function public.cms_list_drafts(uuid) to service_role;
 create function public.cms_save_draft(p_user uuid,p_module text,p_key text,p_content jsonb,p_operation text,p_base text,p_version bigint)
-returns public.drafts language plpgsql security invoker set search_path='' as $
+returns public.drafts language plpgsql security invoker set search_path='' as $$
 declare d public.drafts;
 begin
  -- Serialize writes per profile; future role administration must acquire same lock.
@@ -159,7 +160,7 @@ begin
  or p_operation is null or p_operation not in ('create','update','delete')
  or p_content is null or jsonb_typeof(p_content)<>'object'
  or octet_length(p_content::text)>524288 or p_version is null or p_version<0
- or (p_base is not null and p_base !~ '^[a-f0-9]{40})
+ or (p_base is not null and p_base !~ '^[a-f0-9]{40}$')
  then raise exception 'invalid draft' using errcode='22023'; end if;
  if not exists(select 1 from public.cms_permissions(p_user) p where p.code=p_module||'.read')
  or not exists(select 1 from public.cms_permissions(p_user) p where p.code=p_module||'.'||p_operation)
@@ -175,11 +176,11 @@ begin
  if d.id is null then raise exception 'version conflict' using errcode='40001'; end if;
  insert into public.audit_log(actor_id,action,module,object_key,metadata) values(p_user,'draft.save',p_module,p_key,jsonb_build_object('version',d.version,'operation',p_operation));
  return d;
-end $;
+end $$;
 revoke all on function public.cms_save_draft(uuid,text,text,jsonb,text,text,bigint) from public,anon,authenticated;
 grant execute on function public.cms_save_draft(uuid,text,text,jsonb,text,text,bigint) to service_role;
 create function public.cms_discard_draft(p_user uuid,p_id uuid,p_version bigint)
-returns boolean language plpgsql security invoker set search_path='' as $
+returns boolean language plpgsql security invoker set search_path='' as $$
 declare d public.drafts;
 begin
  perform 1 from public.profiles where id=p_user and active and not must_change_password for update;
@@ -192,7 +193,7 @@ begin
  delete from public.drafts where id=d.id;
  insert into public.audit_log(actor_id,action,module,object_key,metadata) values(p_user,'draft.discard',d.module,d.object_key,jsonb_build_object('version',d.version));
  return true;
-end $;
+end $$;
 revoke all on function public.cms_discard_draft(uuid,uuid,bigint) from public,anon,authenticated;
 grant execute on function public.cms_discard_draft(uuid,uuid,bigint) to service_role;
 
