@@ -1,7 +1,7 @@
 # TTF Laudenbach CMS
 Eigenständiges Redaktionssystem für die statische Vereinswebsite. Ziel: funktionale Migration von Pages CMS, danach gesonderter UI-Overhaul. GitHub bleibt Quelle veröffentlichter Inhalte, Supabase verwaltet private Entwürfe, Auth und Rollen.
-## v0.1.0 – Entwicklungsstand
-Lokale Demo mit synthetischen Daten: Formulare aus Originalschema, Entwürfe, simulierte Publikationen, Tests der bestehenden Sportparser. **Keine Verbindung zur produktiven Vereinswebsite für Schreiboperationen.** Kein realer OCR-Upload, Rich-Text-WYSIWYG oder produktive Publikation.
+## v0.2.0 – Entwicklungsstand
+Lokale Demo mit synthetischen Daten: Formulare aus Originalschema, Entwürfe, simulierte Publikationen, Tests der bestehenden Sportparser. **Keine Verbindung zur produktiven Vereinswebsite für Schreiboperationen.** Lokale Medienbibliothek, Rollen-Demo und Browser-OCR hinzugefügt. OCR-Abgleich ausschließlich gegen synthetische Daten. Noch kein Rich-Text-WYSIWYG oder produktive Publikation.
 ## Lokal starten
 Node 22:
 ```sh

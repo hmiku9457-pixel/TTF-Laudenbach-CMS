@@ -37,3 +37,7 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 - Sportparser-Demo verarbeitet manuell eingegebenen OCR-Text mit synthetischen Daten; echter Upload und Produktionsdaten fehlen.
 - SQL-Entwurf und Edge Function /me und vorbereitete Entwurf-CRUD-RPCs vorbereitet, nicht deployed; echte RLS-, Auth- und Sicherheitstests ausstehend.
 - Erste CI: npm test erfolgreich, TypeScript-Nullprüfungen korrigiert; zweiter CI-Lauf erfolgreich.
+
+## v0.2.0 (in Entwicklung)
+- Browser-OCR mit lokal ausgeliefertem Worker/Core, Medienbibliothek (IndexedDB), individuelle Demo-Rollen und Quellenübersicht.
+- Browser-Interaktion und OCR-Modelldownload müssen noch manuell getestet werden. Kein produktiver Datenzugriff.

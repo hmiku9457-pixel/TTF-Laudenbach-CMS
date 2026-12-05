@@ -1,0 +1,14 @@
+import React,{useState} from 'react';
+const modules=['news','galleries','navigation','pages','links','teams','results','tables','schedules','ranking','link-management','media'];
+const actions=['read','create','update','delete','publish'];
+const all=modules.flatMap(m=>actions.map(a=>m+'.'+a));
+type Role={name:string;permissions:string[]};
+const initial:Role[]=[{name:'Administrator',permissions:all},{name:'Redakteur',permissions:all.filter(p=>['news','galleries','links','media'].includes(p.split('.')[0])&&['read','create','update'].includes(p.split('.')[1]))},{name:'Sportdatenverwalter',permissions:all.filter(p=>['teams','results','tables','schedules','ranking'].includes(p.split('.')[0]))}];
+const key='ttf-cms-demo-roles-v1';
+function read(){try{const x=JSON.parse(localStorage.getItem(key)||'null');if(Array.isArray(x)&&x.length)return x as Role[];}catch{}return initial;}
+export function Roles(){
+ const [roles,setRoles]=useState<Role[]>(read),[selected,setSelected]=useState(0),[newName,setNewName]=useState(''),[status,setStatus]=useState('');
+ const role=roles[selected]||roles[0];const save=(r:Role[])=>{setRoles(r);localStorage.setItem(key,JSON.stringify(r));setStatus('Lokale Testkonfiguration gespeichert.');};
+ function toggle(m:string,a:string,checked:boolean){if(selected===0)return;const set=new Set(role.permissions);const k=m+'.'+a;if(checked){set.add(k);set.add(m+'.read');}else{set.delete(k);if(a==='read')actions.forEach(x=>set.delete(m+'.'+x));}save(roles.map((r,i)=>i===selected?{...r,permissions:[...set]}:r));}
+ return <section><h1>Benutzer &amp; Rollen</h1><p className="notice">Lokale Rollen-Demo. Rechte in diesem Modus dienen nur der Vorschau; die produktive Autorisierung wird serverseitig durchgeführt.</p><div className="panel toolbar"><select aria-label="Rolle" value={selected} onChange={e=>setSelected(Number(e.target.value))}>{roles.map((r,i)=><option value={i} key={i}>{r.name}</option>)}</select><input placeholder="Neue Rolle" value={newName} onChange={e=>setNewName(e.target.value)}/><button disabled={!newName.trim()||roles.some(r=>r.name===newName.trim())} onClick={()=>{save([...roles,{name:newName.trim(),permissions:[]}]);setSelected(roles.length);setNewName('');}}>Rolle anlegen</button><button disabled={selected===0} onClick={()=>{if(window.confirm('Testrolle löschen?')){save(roles.filter((_,i)=>i!==selected));setSelected(0);}}}>Rolle löschen</button></div><div className="panel table-scroll"><table><thead><tr><th>Modul</th>{actions.map(a=><th key={a}>{({read:'Ansehen',create:'Erstellen',update:'Bearbeiten',delete:'Löschen',publish:'Publizieren'} as Record<string,string>)[a]}</th>)}</tr></thead><tbody>{modules.map(m=><tr key={m}><td>{m}</td>{actions.map(a=><td key={a}><input aria-label={m+' '+a} type="checkbox" disabled={selected===0} checked={role.permissions.includes(m+'.'+a)} onChange={e=>toggle(m,a,e.target.checked)}/></td>)}</tr>)}</tbody></table></div><p role="status">{status}</p></section>;
+}

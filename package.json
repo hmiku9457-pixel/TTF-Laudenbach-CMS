@@ -1,19 +1,23 @@
 {
   "name": "ttf-laudenbach-cms",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node tests/test_screenshot_import.mjs && node tests/test_ranglisten_import.mjs && node --test tests/demo.test.mjs"
+    "test": "node tests/test_screenshot_import.mjs && node tests/test_ranglisten_import.mjs && node --test tests/demo.test.mjs",
+    "predev": "node scripts/prepare-ocr.mjs",
+    "prebuild": "node scripts/prepare-ocr.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "yaml": "2.8.2"
+    "yaml": "2.8.2",
+    "tesseract.js": "5.1.1",
+    "tesseract.js-core": "5.1.1"
   },
   "devDependencies": {
     "@types/react": "19.0.12",
