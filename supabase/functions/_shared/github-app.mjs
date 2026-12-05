@@ -1,6 +1,7 @@
 // Server-only adapter. No active publication endpoint or production credentials.
 // node:crypto works in Node tests and Deno Node compatibility; verify on real Edge runtime.
 import {createPrivateKey,sign} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 const API='https://api.github.com';
 const b64=x=>Buffer.from(x).toString('base64url');
 export function appJwt(appId,pem,now=Math.floor(Date.now()/1000)){
@@ -35,6 +36,13 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   try{const r=await call('/contents/'+path.split('/').map(encodeURIComponent).join('/')+'?ref='+ref);if(r.type!=='file'||!sha(r.sha)||r.encoding!=='base64'||typeof r.content!=='string')throw Error('Unsupported file response');return {sha:r.sha,text:Buffer.from(r.content,'base64').toString('utf8')};}
   catch(e){if(e.status===404)return null;throw e;}
  }
+ async function listCollection(module,ref){
+  if(!sha(ref)||!['news','custom_pages'].includes(module))throw Error('Invalid collection');
+  const dir=module==='news'?'content/news':'content/custom-pages';
+  const r=await call('/contents/'+dir+'?ref='+ref);
+  if(!Array.isArray(r)||r.length>=1000)throw Error('Collection requires pagination');
+  return r.filter(f=>f.type==='file'&&/^[a-z0-9][a-z0-9_-]{0,119}\.md$/.test(f.name)).map(f=>f.name.slice(0,-3)).sort();
+ }
  async function prepare(plan,expectedHead){
   if(!Array.isArray(plan)||!plan.length||!sha(expectedHead))throw Error('Invalid plan');
   if(await head()!==expectedHead)throw Error('Branch changed before publication');
@@ -65,5 +73,5 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   try{const r=await call('/git/refs/heads/main','PATCH',{sha:c.sha,force:false});if(r.object?.sha!==c.sha)return {state:'uncertain',candidateCommit:c.sha};return {state:'committed',candidateCommit:c.sha};}
   catch{return {state:'uncertain',candidateCommit:c.sha};} // Never retry blindly; reconcile head/ancestor/workflow.
  }
- return {head,read,prepare,commit};
+ return {head,read,listCollection,prepare,commit};
 }

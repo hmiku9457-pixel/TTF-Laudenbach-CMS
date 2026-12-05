@@ -49,3 +49,5 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 
 - GitHub-App-Adapter (JWT, Installationstoken, Read, nicht-forcierte atomare Commitplanung und unklarer Ausgang) mit HTTP-Mocks hinzugefügt. Nicht produktiv verbunden.
 - SQL-Vertragstest mit isoliertem PostgreSQL und nachgebildeten Auth-/Storage-Basistabellen hinzugefügt; ersetzt keine Supabase-Integrationstests.
+
+- Geschützte Redaktionsoberfläche für bestehende JSON-/Markdown-Quellen vorbereitet. GitHub-Lesepfade und Entwurfs-API verbunden; echte Anmeldung und Repository-Zugriff erfordern Supabase/GitHub-App. Produktiver Upload, Publish, Team-Scopes und Sportimport-UI noch nicht angebunden.

@@ -1,5 +1,7 @@
 // Draft Edge Function; no GitHub credentials or publication endpoints.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import {createGitHubClient} from '../_shared/github-app.mjs';
+import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
 async function body(req:Request){
@@ -18,7 +20,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -36,6 +38,24 @@ Deno.serve(async (req)=>{
  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
  return json({profile,permissions:(permissions||[]).map((p:{code:string})=>p.code),productionWrites:false});}
  if(profile.must_change_password)return json({error:'Passwortwechsel erforderlich; Administrator kontaktieren'},403);
+ if(route==='content'||route==='collection'){
+ const urlParams=new URL(req.url).searchParams;
+ const module=urlParams.get('module')||'',key=urlParams.get('key')||'';
+ const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
+ if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+ if(!(permissions||[]).some((p:{code:string})=>p.code===module+'.read'))return json({error:'Keine Berechtigung'},403);
+ let target:string|null=null;
+ if(route==='content'){try{target=resolveTarget(module,key);}catch{return json({error:'Ungültiges Objekt'},400);}}
+ else if(!((module==='news'&&key==='news')||(module==='pages'&&key==='custom_pages')))return json({error:'Ungültige Sammlung'},400);
+ const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
+ if(!appId||!installationId||!privateKey)return json({error:'GitHub-Leseanbindung noch nicht eingerichtet'},503);
+ // Only a read-scoped token is requested; repository writes remain disabled.
+ const github=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey,allowWrites:false});
+ const revision=await github.head();
+ if(route==='collection')return json({items:await github.listCollection(key,revision),revision});
+ const source=await github.read(target!,revision);
+ return json(source?{exists:true,baseRevision:source.sha,headRevision:revision,...decodeContent(target!,source.text)}:{exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
+ }
  if(req.method==='GET'){
  const {data,error}=await client.rpc('cms_list_drafts',{p_user:uid});return error?json({error:'Entwürfe konnten nicht geladen werden'},500):json({drafts:data||[]});}
  let b;try{b=await body(req);}catch{return json({error:'Ungültige oder zu große Anfrage'},400);}

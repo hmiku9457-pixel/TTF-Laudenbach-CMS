@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "yaml": "npm:yaml@2.8.2"
+  }
+}
