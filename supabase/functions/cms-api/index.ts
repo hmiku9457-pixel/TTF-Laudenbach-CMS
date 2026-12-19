@@ -4,6 +4,8 @@ import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-a
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 import {readSport,sportFields} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
+import {cachedGit,inspectDraft,duplicateTargets,failureStatus} from '../_shared/draft-review.mjs';
+import {readRepoRanking,readSourceLinks} from '../_shared/ranking-data.mjs';
 import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
@@ -31,7 +33,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -132,6 +134,30 @@ Deno.serve(async (req)=>{
  return json(data);
  }
 
+ if(route==='draft-checks'||route==='draft-ready'){
+  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+  const requested=route==='draft-ready'?[{id:b.id,version:b.expectedVersion}]:b.items;
+  if(!Array.isArray(requested)||requested.length<1||requested.length>20||requested.some((x:any)=>!isUuid(x.id)||!Number.isSafeInteger(x.version)||x.version<1)||new Set(requested.map((x:any)=>x.id)).size!==requested.length)return json({error:'Ungültige Entwurfsauswahl'},400);
+  const {data:visible,error:ve}=await client.rpc('cms_list_drafts',{p_user:uid});
+  if(ve)return json({error:'Entwürfe konnten nicht geladen werden'},500);
+  const ds=(visible||[]).filter((d:any)=>requested.some((x:any)=>x.id===d.id));
+  if(ds.length!==requested.length)return json({error:'Entwurf nicht verfügbar'},403);
+  if(ds.some((d:any)=>!requested.some((x:any)=>x.id===d.id&&x.version===d.version)))return json({error:'Entwurf wurde geändert. Bitte aktualisieren.'},409);
+  if(route==='draft-ready'){
+   const d=ds[0];if(d.owner_id!==uid||typeof b.ready!=='boolean')return json({error:'Nur der Autor darf den Status ändern'},403);
+   // Withdrawal requires no network read; approving always checks current source.
+   if(!b.ready){const {data,error}=await client.rpc('cms_set_draft_readiness',{p_user:uid,p_id:d.id,p_version:d.version,p_ready:false});return error?json({error:'Statusänderung nicht erlaubt oder Versionskonflikt'},409):json({draft:data});}
+  }
+  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
+  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
+  const git=cachedGit(createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey}));
+  const head=await git.head();
+  const checks=await Promise.all(ds.map((d:any)=>inspectDraft(git,head,d)));
+  if(route==='draft-checks')return json({head,checks});
+  if(!['editing','ready'].includes(checks[0].status))return json({error:checks[0].reason,checks},409);
+  const d=ds[0];const {data,error}=await client.rpc('cms_set_draft_readiness',{p_user:uid,p_id:d.id,p_version:d.version,p_ready:true});
+  return error?json({error:'Statusänderung nicht erlaubt oder Versionskonflikt'},409):json({draft:data});
+ }
  if(route==='publications'||route==='preview-publication'||route==='publish'){
  const {data:perms,error:pe}=await client.rpc('cms_permissions',{p_user:uid});
  if(pe)return json({error:'Rechteprüfung fehlgeschlagen'},500);
@@ -152,13 +178,20 @@ Deno.serve(async (req)=>{
  const {data:ds,error:de}=await client.from('drafts').select('*').in('id',b.items.map((x:any)=>x.id));
  if(de)return json({error:'Entwürfe konnten nicht geladen werden'},500);
  if(ds.length!==b.items.length||ds.some((d:any)=>!selectionAllowed(d,uid,rights)))return json({error:'Keine Freigabeberechtigung'},403);
- if(ds.some((d:any)=>!b.items.some((x:any)=>x.id===d.id&&x.version===d.version)))return json({error:'Versionskonflikt'},409);
+ if(ds.some((d:any)=>!b.items.some((x:any)=>x.id===d.id&&x.version===d.version)))return json({error:'Versionskonflikt',checks:ds.filter((d:any)=>!b.items.some((x:any)=>x.id===d.id&&x.version===d.version)).map((d:any)=>({id:d.id,status:'conflict',reason:d.object_key+': Entwurf wurde geändert.'}))},409);
+ if(ds.some((d:any)=>!d.ready_for_publication))return json({error:'Nicht alle Entwürfe sind zur Freigabe bereit.',checks:ds.filter((d:any)=>!d.ready_for_publication).map((d:any)=>({id:d.id,status:'editing',reason:'Nicht zur Freigabe bereitgestellt.'}))},409);
  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
  const config={owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey};
- const github=createGitHubClient({...config,allowWrites:false});
+ const github=cachedGit(createGitHubClient({...config,allowWrites:false}));
  let head,plan;
- try{head=await github.head();plan=await planDrafts(github,head,ds);await github.prepare(plan,head);}catch(e){return json({error:e instanceof GitHubAppError?readFailure(e).message:String((e as Error).message||'Prüfung fehlgeschlagen')},409);}
+ const duplicates=duplicateTargets(ds);if(duplicates.length)return json({error:'Mehrere Entwürfe für dasselbe Inhaltsobjekt ausgewählt.',checks:duplicates},409);
+ try{
+ head=await github.head();const checks=await Promise.all(ds.map((d:any)=>inspectDraft(github,head,d)));
+ if(checks.some(c=>c.status!=='ready'))return json({error:'Mindestens ein Entwurf kann nicht veröffentlicht werden.',checks},409);
+ try{plan=await planDrafts(github,head,ds);await github.prepare(plan,head);}
+ catch(e){const failure=failureStatus(e);return json({error:'Sammelprüfung: '+failure.reason,checks:checks.map(c=>{const ids=(e as any)?.draftIds;const ranking=ds.some((d:any)=>d.module==='ranking');const affected=ids?.includes(c.id)||ranking||(!ids&&!ranking&&checks.some(other=>other.id!==c.id&&c.files?.some(f=>f!=='content/site/sport-overrides.json'&&other.files?.includes(f))));return {...c,status:affected?'conflict':c.status,reason:affected?failure.reason:'Einzelprüfung bestanden; keine eindeutige Konfliktzuordnung.'};})},409);}
+ }catch(e){return json({error:failureStatus(e).reason},409);}
  if(route==='preview-publication')return json({head,enabled,files:plan.map((p:any)=>({path:p.path,operation:p.operation}))});
  if(!enabled)return json({error:'Live-Veröffentlichung noch gesperrt'},403);
  if(b.head!==head||!isUuid(b.idempotencyKey))return json({error:'Vorschau veraltet; erneut prüfen'},409);
@@ -184,7 +217,7 @@ Deno.serve(async (req)=>{
  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
  try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey});const head=await git.head();
- if(module==='ranking'){return json({head,ranking:await readLiveRanking(head,false)});}
+ if(module==='ranking'){return json({head,ranking:await readRepoRanking(git,head)});}
  return json(await readSport(git,head,module));}catch{return json({error:'Sportdaten konnten nicht geladen werden'},502);}
  }
  if(route==='content'||route==='collection'){
@@ -204,7 +237,8 @@ Deno.serve(async (req)=>{
    const revision=await github.head();
    if(route==='collection')return json({items:await github.listCollection(key,revision),revision});
    const source=await github.read(target!,revision);
-   if(!source)return json({exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
+   const sourceSeeds=module==='link-management'?await readSourceLinks(github,revision):undefined;
+   if(!source)return json({exists:false,baseRevision:null,headRevision:revision,content:sourceSeeds?{sources:sourceSeeds}:{},sourceSeeds,body:''});
    let decoded;try{decoded=decodeContent(target!,source.text);}catch{throw new GitHubAppError('content_format');}
    if(module==='teams'&&key==='teams:single'){
      try{
@@ -215,7 +249,7 @@ Deno.serve(async (req)=>{
        return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded,rosterSeed});
      }catch{throw new GitHubAppError('content_format');}
    }
-   return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded});
+   return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded,sourceSeeds});
  }catch(err){
    const failure=readFailure(err);
    // Explicit allowlisted diagnostic only: no exception body, private key, token, or content.
@@ -224,7 +258,9 @@ Deno.serve(async (req)=>{
  }
  }
  if(req.method==='GET'){
- const {data,error}=await client.rpc('cms_list_drafts',{p_user:uid});return error?json({error:'Entwürfe konnten nicht geladen werden'},500):json({drafts:data||[]});}
+ const {data,error}=await client.rpc('cms_list_drafts',{p_user:uid});if(error)return json({error:'Entwürfe konnten nicht geladen werden'},500);
+ const ids=[...new Set<string>((data||[]).map((d:any)=>d.owner_id))];const authors=ids.length?await client.from('profiles').select('id,display_name').in('id',ids):{data:[]};
+ const names=new Map((authors.data||[]).map((p:any)=>[p.id,p.display_name]));return json({drafts:(data||[]).map((d:any)=>({...d,author_name:names.get(d.owner_id)||'Unbekannter Autor'}))});}
  let b;try{b=await body(req);}catch{return json({error:'Ungültige oder zu große Anfrage'},400);}
  if(!Number.isSafeInteger(b.expectedVersion)||b.expectedVersion<0)return json({error:'Entwurfsversion erforderlich'},400);
  let result;

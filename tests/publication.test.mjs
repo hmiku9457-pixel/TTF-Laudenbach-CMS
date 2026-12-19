@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {selectionAllowed,planDrafts} from '../supabase/functions/_shared/publication.mjs';
 import {seedRoster,movePlayer,removeMembership,membersOf,rosterErrors,rosterExports} from '../supabase/functions/_shared/roster.mjs';
-import {planSport,sportChanges,sportTeams} from '../supabase/functions/_shared/sport-data.mjs';
+import {planSport,sportChanges,sportTeams,deriveTable} from '../supabase/functions/_shared/sport-data.mjs';
 const a='a'.repeat(40),b='b'.repeat(40);
 test('own and foreign publish require different rights',()=>{
  const d={module:'news',owner_id:'one'};
@@ -18,9 +18,9 @@ test('JES can have one youth and one adult team; order stays independent',()=>{
  r=removeMembership(r,p.id,'herren2');assert.equal(membersOf(r,'jugend1').length,2);assert.equal(membersOf(r,'herren2').length,1);
 });
 test('direct sport changes are limited to allowlisted fields and shared league tables update together',async()=>{
- const row={rang:'1',mannschaft:'TTF',punkte:'2:0'};
+ const row={rang:'1',mannschaft:'TTF',partien:'1',siege:'1',unentschieden:'0',niederlagen:'0',spiele:'9:3',spieleDifferenz:'+6',punkte:'2:0'};
  const git={read:async path=>path.endsWith('overrides.json')?null:{sha:b,text:JSON.stringify([row])}};
- const changes=sportChanges('tables',[row],[{...row,punkte:'4:0'}],'Herren2');
+ const changes=sportChanges('tables',[row],[{...row,siege:'2',spiele:'18:6'}],'Herren2');
  const d={module:'tables',operation:'update',base_revision:a,content:{changes}};
  const plan=await planSport(git,a,[d]);
  assert.equal(plan.length,3);assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren3')).content)[0].punkte,'4:0');
@@ -31,4 +31,30 @@ test('preview blocks overlapping and stale editorial drafts',async()=>{
  const git={read:async()=>({sha:a,text:'---\ntitle: Test\npublish_at: 2026-12-19\n---\nBody'})};
  const d={module:'news',object_key:'news:test',operation:'update',base_revision:a,content:{title:'Test',publish_at:'2026-12-19',image:'test.jpg',image_alt:'Test',sections:[{type:'text',alignment:'left',body:'Test'}]}};
  const p=await planDrafts(git,b,[d]);assert.ok(p[0].content.endsWith('Body'));await assert.rejects(planDrafts(git,b,[d,d]));await assert.rejects(planDrafts(git,b,[{...d,base_revision:b}]));
+});
+
+test('table positions and totals are calculated, invalid inputs rejected',()=>{
+ const rows=[{mannschaft:'A',rang:'7',siege:'1',unentschieden:'1',niederlagen:'0',spiele:'17:10'},{mannschaft:'B',rang:'1',siege:'2',unentschieden:'0',niederlagen:'0',spiele:'18:5'}];
+ const derived=deriveTable(rows);
+ assert.deepEqual(derived.errors,[]);assert.deepEqual(derived.rows.map(r=>[r.mannschaft,r.rang,r.punkte,r.partien,r.spieleDifferenz]),[['B','1','4:0','2','+13'],['A','2','3:1','2','+7']]);
+ assert.equal(sportChanges('tables',rows,[{...rows[0],rang:'1'},rows[1]],'Herren1').length,0);
+ assert.ok(deriveTable([{...rows[0],siege:'-1'}]).errors.length);
+ assert.ok(deriveTable([{...rows[0],siege:'0',unentschieden:'0',spiele:'9:0'}]).errors.length);
+});
+
+test('draft review separates readiness, conflicts and duplicate content targets',async()=>{
+ const {inspectDraft,duplicateTargets}=await import('../supabase/functions/_shared/draft-review.mjs');
+ const git={read:async()=>({sha:a,text:'---\ntitle: Test\npublish_at: 2026-12-19\n---\nBody'})};
+ const d={id:'one',module:'news',object_key:'news:test',version:1,operation:'update',base_revision:a,content:{title:'Test',publish_at:'2026-12-19',image:'test.jpg',image_alt:'Test',sections:[{type:'text',alignment:'left',body:'Test'}]}};
+ assert.equal((await inspectDraft(git,b,d)).status,'editing');
+ assert.equal((await inspectDraft(git,b,{...d,ready_for_publication:true})).status,'ready');
+ assert.equal((await inspectDraft(git,b,{...d,base_revision:b})).status,'conflict');
+ assert.deepEqual(duplicateTargets([d,{...d,id:'two'}]).map(c=>c.id),['one','two']);
+});
+test('ranking distinguishes unreported results from absent results and retains link sources',async()=>{
+ const {buildRanking,sourceLinks}=await import('../supabase/functions/_shared/ranking-data.mjs');
+ const games=[[{datum:'Sa., 12.12.2026',heim:'TTF Laudenbach',gast:'A',ergebnis:'9:4'},{datum:'Sa., 12.12.2026',heim:'B',gast:'TTF Laudenbach',ergebnis:null}]];
+ const links={spielplaene:[{id:'spieleHerren1',url:'https://example.invalid/schedule'}],tabellen:[{id:'tabelleHerren1',url:'https://example.invalid/table'}]};
+ const r=buildRanking({games,season:'2026/27',cutoff:'2026-09-18',roster:{},summary:{spieler:[]},links,delta:null,archive:null,today:'2026-12-19'});
+ assert.deepEqual(r.begegnungen.map(x=>x.status).sort(),['ergebnis-fehlt','fehlt']);assert.equal(sourceLinks(links)[0].schedule,'https://example.invalid/schedule');assert.equal(sourceLinks(links)[0].table,'https://example.invalid/table');
 });

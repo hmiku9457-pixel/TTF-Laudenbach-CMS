@@ -69,7 +69,7 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
  }
  async function head(){const r=await call('/git/ref/heads/main','GET',undefined,'head');if(!sha(r.object?.sha))throw new GitHubAppError('head');return r.object.sha;}
  async function read(path,ref){
-  if(!(allowedPath(path)||['assets/data/spielerHerren.json','assets/data/spielerJugend19.json'].includes(path))||!sha(ref))throw Error('Invalid file reference');
+  if(!(allowedPath(path)||['assets/data/links.json','assets/data/ewigeRangliste.json','content/ewige-rangliste/aktiver-master.json'].includes(path)||/^content\/ewige-rangliste\/(?:delta|saison-archiv)\/20\d{2}-\d{2}\.json$/.test(path))||!sha(ref))throw Error('Invalid file reference');
   try{const r=await call('/contents/'+path.split('/').map(encodeURIComponent).join('/')+'?ref='+ref,'GET',undefined,'read');if(r.type!=='file'||!sha(r.sha)||r.encoding!=='base64'||typeof r.content!=='string')throw new GitHubAppError('read');return {sha:r.sha,text:Buffer.from(r.content,'base64').toString('utf8')};}
   catch(e){if(e instanceof GitHubAppError&&e.stage==='read'&&e.status===404)return null;throw e;}
  }

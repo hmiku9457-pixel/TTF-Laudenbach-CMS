@@ -1,3 +1,4 @@
+import {readRepoRanking} from './ranking-data.mjs';
 import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
 import {rosterExports} from './roster.mjs';
@@ -31,12 +32,12 @@ export async function planDrafts(github,head,drafts){
   // Import inboxes need additional verification and are never raw-published.
   if(d.module==='ranking'){
    if(d.base_revision!==head||d.operation!=='update')throw Error('Ranglistenbasis geändert.');
-   const status=await readLiveRanking(head),c=d.content;
+   const status=await readRepoRanking(github,head),c=d.content;
    if(c.schemaVersion!==1||c.saison!==status.saison||!Array.isArray(c.reports)||!c.reports.length||c.reports.length>100)throw Error('Ungültiger Ranglistenentwurf.');
    const keys=new Set();
    for(const r of c.reports){
     const fixture=status.begegnungen.find(f=>f.key===r.key);
-    if(!fixture||keys.has(r.key)||!fixture.ergebnis||!(fixture.status==='fehlt'||fixture.editable)||fixture.revision!==r.revision||r.confirmed!==true||!Array.isArray(r.players)||r.players.length<3||r.players.length>([fixture.heim,fixture.gast].every(x=>x.toLowerCase().startsWith('ttf laudenbach'))?12:6)||new Set(r.players).size!==r.players.length||r.players.some(n=>!status.spieler.some(p=>p.name===n&&p.eligible)))throw Error('Spielbericht nicht eindeutig oder nicht bestätigt.');
+    if(!fixture||keys.has(r.key)||!fixture.ergebnis||!(fixture.status==='fehlt'||fixture.editable)||fixture.revision!==r.revision||r.confirmed!==true||!Array.isArray(r.players)||r.players.length<3||r.players.length>([fixture.heim,fixture.gast].every(x=>x.toLowerCase().startsWith('ttf laudenbach'))?12:6)||new Set(r.players).size!==r.players.length||r.players.some(n=>!status.spieler.some(p=>p.name===n&&p.eligible)))throw Error('Spielbericht nicht eindeutig oder nicht bestätigt: '+(fixture?fixture.heim+' – '+fixture.gast+' · '+fixture.datum:r.key));
     keys.add(r.key);
    }
    // The existing rank workflow validates the source and computes the delta. Do not mix it with an unrelated atomic publication.

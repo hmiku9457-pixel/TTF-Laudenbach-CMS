@@ -6,7 +6,7 @@ const noticeKey='ttf-cms-auth-notice';
 export const supabase=url&&key?createClient(url,key,{auth:{flowType:'pkce',storageKey}}):null;
 
 export class ApiError extends Error {
- constructor(message:string,public readonly status:number){super(message);this.name='ApiError';}
+ constructor(message:string,public readonly status:number,public readonly details?:any){super(message);this.name='ApiError';}
 }
 
 export function takeAuthNotice(){
@@ -43,5 +43,5 @@ export async function api(path:string,body?:unknown){
  if(!supabase)throw Error('Supabase noch nicht konfiguriert');
  const {data,error}=await supabase.auth.getSession();if(error||!data.session)throw new ApiError('Nicht angemeldet',401);
  const r=await fetch(url+'/functions/v1/cms-api/'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+data.session.access_token,apikey:key,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const result=await r.json().catch(()=>({}));if(!r.ok)throw new ApiError(result.error||result.message||'API-Fehler '+r.status,r.status);return result;
+ const result=await r.json().catch(()=>({}));if(!r.ok)throw new ApiError(result.error||result.message||'API-Fehler '+r.status,r.status,result);return result;
 }

@@ -27,7 +27,8 @@ export function parseGames(text,schedules,scope='auto',now=today()) {
   let date=null;
   for(const raw of lines(text)){
     const line=norm(raw);
-    const explicit=line.match(/(?:^|\s)(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4}|\d{2})?(?=\s|$)/);
+    const iso=line.match(/(?:^|\s)(\d{4})-(\d{2})-(\d{2})(?=\s|$)/);
+    const explicit=iso?[iso[0],iso[3],iso[2],iso[1]]:line.match(/(?:^|\s)(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4}|\d{2})?(?=\s|$)/);
     if(explicit)date=explicit;
     if(!date)continue;
     // Keep digits in the score untouched: normalize Roman suffixes only in team-name matching.
@@ -40,7 +41,7 @@ export function parseGames(text,schedules,scope='auto',now=today()) {
       const canShift=!exact&&!g.ergebnis&&screenshotDate<=now&&days<=30&&days>0;
       if((!exact&&!canShift)||oldDate>now)continue;
       const namePattern=name=>esc(norm(name)).replace(/\b[ivx]+\b/g,m=>m.replace(/i/g,'[il1]'));
-      const pattern=new RegExp('(?:^| )'+namePattern(g.heim)+' (?:- )?'+namePattern(g.gast)+'(?: (.*))?$');
+      const pattern=new RegExp('(?:^| )'+namePattern(g.heim)+' (?:- |vs\.? |: )?'+namePattern(g.gast)+'(?: (.*))?$');
       const m=line.match(pattern);
       if(!m)continue;
       const tail=(m[1]||'').trim();

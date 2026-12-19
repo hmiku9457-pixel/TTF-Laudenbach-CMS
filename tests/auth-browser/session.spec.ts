@@ -241,7 +241,7 @@ test('collapse navigation, filter draft list and open foreign draft read-only',a
  await page.getByRole('button',{name:'Navigation ausklappen'}).click();
  await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Fremde (1)'}).click();
  await expect(page.locator('.draft-row')).toHaveCount(1);await expect(page.locator('.draft-row')).toContainText('Fremder Testentwurf');
- await expect(page.getByRole('button',{name:'Auswahl prüfen (0)'})).toBeDisabled();
+ await expect(page.getByText('Keine freigabebereiten und für dich veröffentlichbaren Entwürfe.')).toBeVisible();
  await page.getByRole('button',{name:'Öffnen',exact:true}).click();
  await expect(page.locator('input[value="Fremder Testentwurf"]')).toBeDisabled();await expect(page.getByText('Fremder Entwurf · schreibgeschützt')).toBeVisible();
  await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Entwurf verwerfen'})).toHaveCount(0);
@@ -257,16 +257,16 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.module).toBe('teams');expect(body.expectedVersion).toBe(0);saved={id:'team-draft',owner_id:user.id,module:'teams',object_key:'teams:single',operation:'update',version:1,base_revision:body.baseRevision,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
  await page.goto('/');await login(page);await sidebar(page,'Mannschaften').click();
  const first=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 1'})}),second=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 2'})});
- await expect(first).toContainText('Test Spieler');await expect(page.getByRole('button',{name:'+ Spieler',exact:true})).toBeDisabled();
+ await expect(first).toContainText('Test Spieler');await expect(page.getByRole('button',{name:'+ Spieler hinzufügen',exact:true})).toBeEnabled();await page.getByRole('button',{name:'+ Spieler hinzufügen',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('button',{name:'Schließen',exact:true}).click();
  await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
  await first.locator('.player-row').dragTo(second.locator('.team-drop'));
  await expect(second).toContainText('Test Spieler');await expect(first).not.toContainText('Test Spieler');
- await page.locator('.library-row').filter({hasText:'Test Spieler'}).click();await page.getByLabel('QTTR',{exact:true}).fill('975');
+ await page.getByRole('button',{name:'Test Spieler bearbeiten',exact:true}).click();await page.getByLabel('QTTR',{exact:true}).fill('975');await page.getByRole('button',{name:'Übernehmen',exact:true}).click();await page.getByRole('checkbox',{name:'Test Spieler JES'}).check();
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
- expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:975});
+ expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:975,jes:true});
  expect(saved.content.roster.players.filter((p:any)=>p.id==='a')).toHaveLength(1);
- await expect(page.getByLabel('QTTR',{exact:true})).toBeDisabled();
+ await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
 test('navigation live preview changes locally, and list selection remains usable in read mode',async({page})=>{

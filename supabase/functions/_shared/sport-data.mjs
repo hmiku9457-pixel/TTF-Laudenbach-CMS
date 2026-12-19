@@ -3,6 +3,31 @@ export const sportFields={results:['ergebnis'],schedules:['datum','uhrzeit','spi
 const file=(team,kind)=>'assets/data/'+(kind==='tables'?'tabelle':'spiele')+team+'.json';
 const key=(r,kind)=>kind==='tables'?r.mannschaft:JSON.stringify([r.datum,r.heim,r.gast]);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export const tableEditable=['siege','unentschieden','niederlagen','spiele'];
+const count=v=>/^\d{1,3}$/.test(String(v??'')),pair=v=>/^\d{1,4}:\d{1,4}$/.test(String(v??''));
+export function deriveTable(rows){
+ const errors=[],normalized=rows.map((r,i)=>{
+  const label=r.mannschaft||'Zeile '+(i+1);
+  if(!['siege','unentschieden','niederlagen'].every(f=>count(r[f]))||!pair(r.spiele)){errors.push(label+': S/U/N und Spielverhältnis müssen vollständige nichtnegative Zahlen sein.');return {...r,partien:'',spieleDifferenz:'',punkte:'',rang:''};}
+  const [s,u,n]=['siege','unentschieden','niederlagen'].map(f=>Number(r[f])),[a,b]=r.spiele.split(':').map(Number);
+  const games=s+u+n;if(games===0&&(a||b)||games>0&&a+b===0)errors.push(label+': Spielverhältnis passt nicht zur Partienzahl.');
+  if(a+b>20*games)errors.push(label+': Spielverhältnis überschreitet die mögliche Spielanzahl.');
+  return {...r,siege:String(s),unentschieden:String(u),niederlagen:String(n),partien:String(games),spiele:a+':'+b,spieleDifferenz:a-b>0?'+'+(a-b):String(a-b),punkte:(2*s+u)+':'+(2*n+u)};
+ });
+ if(errors.length)return {rows:normalized,errors};
+ // Existing seven TTBW league snapshots sort by plus points, minus points,
+ // match difference, won individual games; exact ties retain source order.
+ const rankKey=r=>{const [p,m]=r.punkte.split(':').map(Number),[a,b]=r.spiele.split(':').map(Number);return [-p,m,b-a,-a];};
+ const cmp=(a,b)=>{const x=rankKey(a),y=rankKey(b);for(let i=0;i<x.length;i++)if(x[i]!==y[i])return x[i]-y[i];return 0;};
+ const sorted=normalized.slice().sort(cmp).map((r,i)=>({...r,rang:String(i+1)}));
+ const ties=sorted.filter((r,i)=>i>0&&cmp(r,sorted[i-1])===0).map(r=>r.mannschaft);
+ return {rows:sorted,errors,ties};
+}
+export function sportIssues(module,rows){
+ if(module==='tables')return deriveTable(rows).errors;
+ return rows.flatMap(r=>sportFields[module].filter(f=>!valid(f,r[f])&&!(module==='schedules'&&r[f]==='')).map(f=>(r.heim||'')+' – '+(r.gast||'')+': '+f+' ungültig'));
+}
+
 export async function readSport(git,head,module){
  const teams={};
  await Promise.all(sportTeams.map(async t=>{
@@ -22,7 +47,7 @@ function valid(field,v){
  return typeof v==='string'&&/^\d{1,4}$/.test(v);
 }
 export function sportChanges(module,base,next,team){
- const fields=sportFields[module];
+ const fields=module==='tables'?tableEditable:sportFields[module];
  return next.flatMap((r,i)=>{
   const changes=Object.fromEntries(fields.filter(f=>!same(r[f],base[i][f])).map(f=>[f,r[f]]));
   return Object.keys(changes).length?[{team,key:key(base[i],module),changes}]:[];
@@ -36,9 +61,10 @@ export async function planSport(git,head,drafts){
  const registry=registrySource?JSON.parse(registrySource.text):{version:1,overrides:[]};
  for(const d of drafts){
   const module=d.module,c=d.content;
-  if(d.operation!=='update'||d.base_revision!==head||!Array.isArray(c.changes)||!c.changes.length||c.changes.length>500)throw Error('Sportdatenbasis geändert oder keine Änderungen vorhanden.');
+  if(d.operation!=='update'||d.base_revision!==head)throw Error('Sportdatenbasis geändert.');if(!Array.isArray(c.changes)||!c.changes.length||c.changes.length>500)throw Error('Keine gültigen Sportdatenänderungen vorhanden.');
   for(const entry of c.changes){
    if(!sportTeams.includes(entry.team)||typeof entry.key!=='string'||!entry.changes||!Object.keys(entry.changes).length||Object.entries(entry.changes).some(([field,val])=>!sportFields[module].includes(field)||!valid(field,val)))throw Error('Ungültige Sportdatenänderung.');
+   if(module==='tables'&&!Object.keys(entry.changes).some(f=>tableEditable.includes(f)))throw Error('Rang, Partien, Differenz und Punkte werden automatisch berechnet.');
    const targets=module==='tables'?(entry.team==='Herren2'||entry.team==='Herren3'?['Herren2','Herren3']:[entry.team]):sportTeams;
    let found=false;const original=(await get(file(entry.team,module))).rows.find(r=>key(r,module)===entry.key);
    if(!original)throw Error('Sportdatenzeile nicht gefunden.');
@@ -52,9 +78,10 @@ export async function planSport(git,head,drafts){
     if(team===entry.team)found=true;
     for(const row of matches){
       for(const [field,value] of Object.entries(entry.changes)){
+       if(module==='tables'&&!tableEditable.includes(field))continue;
        const ident=[path,entry.key,field].join('|');
-       if(registryChanges.some(x=>x.ident===ident&&!same(x.value,value)))throw Error('Widersprüchliche Änderungen im Paket.');
-       registryChanges.push({ident,path,key:entry.key,field,value});row[field]=value;
+       const conflict=registryChanges.find(x=>x.ident===ident&&!same(x.value,value));if(conflict)throw Object.assign(Error('Widersprüchliche Änderungen: '+team+' · '+entry.key+' · '+field),{draftIds:[conflict.draftId,d.id]});
+       registryChanges.push({ident,path,key:entry.key,field,value,draftId:d.id});row[field]=value;
       }
       if(module==='results')row.status=row.ergebnis?'gespielt':'geplant';
     }
@@ -66,19 +93,16 @@ export async function planSport(git,head,drafts){
    }
   }
  }
- for(const x of registryChanges){registry.overrides=registry.overrides.filter(y=>y.ident!==x.ident);registry.overrides.push(x);}
+ for(const x of registryChanges){registry.overrides=registry.overrides.filter(y=>y.ident!==x.ident);const {draftId,...override}=x;registry.overrides.push(override);}
  // Remap protected identity after an explicitly changed fixture date.
  for(const x of registryChanges.filter(x=>x.field==='datum')){
    const parts=JSON.parse(x.key);parts[0]=x.value;const newKey=JSON.stringify(parts);
    for(const y of registry.overrides.filter(y=>y.path===x.path&&y.key===x.key)){y.key=newKey;y.ident=[y.path,y.key,y.field].join('|');}
  }
  for(const path of changed)if(path.includes('/tabelle')){
-   const rows=loaded.get(path).rows;
-   if(rows.every(r=>['rang','partien','siege','unentschieden','niederlagen','spiele','spieleDifferenz','punkte'].every(f=>r[f]!=null))){
-     const ranks=rows.map(r=>Number(r.rang));
-     if(new Set(ranks).size!==rows.length||ranks.some(n=>n<1||n>rows.length)||rows.some(r=>Number(r.partien)!==Number(r.siege)+Number(r.unentschieden)+Number(r.niederlagen)||Number(r.spiele.split(':')[0])-Number(r.spiele.split(':')[1])!==Number(r.spieleDifferenz)))throw Error('Tabellenwerte widersprüchlich: '+path);
-     rows.sort((a,b)=>Number(a.rang)-Number(b.rang));
-   }
+   const data=loaded.get(path),result=deriveTable(data.rows);
+   if(result.errors.length)throw Error(path+': '+result.errors.join(' '));
+   data.rows=result.rows;
  }
 
  const plan=[...changed].map(path=>({path,operation:'update',baseRevision:loaded.get(path).sha,content:JSON.stringify(loaded.get(path).rows,null,2)+'\n'}));
