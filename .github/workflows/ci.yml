@@ -20,6 +20,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - name: Test login and session recovery with synthetic Auth responses
+        run: npx playwright test --config playwright.auth.config.ts
       - uses: actions/upload-artifact@v4
         with:
           name: cms-demo-build

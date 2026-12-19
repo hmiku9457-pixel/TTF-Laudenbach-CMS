@@ -1,0 +1,85 @@
+import {test,expect,type Page} from '@playwright/test';
+
+const origin='https://cms-regression-test.supabase.co';
+const storageKey='sb-cms-regression-test-auth-token';
+const user={id:'00000000-0000-0000-0000-000000000001',email:'test@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};
+function accessToken(sequence:number){
+ const payload={sub:user.id,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:'00000000-0000-0000-0000-00000000000'+sequence};
+ return Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url')+'.test-signature';
+}
+async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false}={}){
+ let changed=!mustChange,loginCount=0,logoutCount=0;
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ await page.route(origin+'/**',async route=>{
+   const request=route.request(),path=new URL(request.url()).pathname;
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   const reply=(status:number,data:unknown)=>route.fulfill({status,headers:cors,contentType:'application/json',body:JSON.stringify(data)});
+   if(path==='/auth/v1/token'){
+     const body=request.postDataJSON();
+     const expected=mustChange&&changed?'New-unique-test-password!':'Temporary-test-password!';
+     if(body?.password!==expected)return reply(400,{msg:'Invalid test login'});
+     loginCount++;
+     return reply(200,{access_token:accessToken(loginCount),refresh_token:'synthetic-refresh-'+loginCount,expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user});
+   }
+   if(path==='/auth/v1/logout'){
+     logoutCount++;
+     if(hangLogout){await new Promise(r=>setTimeout(r,5000));}
+     // Simulate an API failure that the pinned SDK does not convert to a local logout.
+     return reply(500,{msg:'Session logout failed'}).catch(()=>{});
+   }
+   if(path==='/functions/v1/cms-api/me'){
+     if(rejectMe||(changed&&mustChange&&loginCount===1))return reply(401,{error:'Sitzung beendet'});
+     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:[],productionWrites:false});
+   }
+   if(path==='/functions/v1/cms-api/change-password'){
+     changed=true;
+     return reply(200,{changed:true,signInAgain:true});
+   }
+   if(path==='/functions/v1/cms-api/drafts')return reply(200,{drafts:[]});
+   if(path==='/auth/v1/user')return reply(200,user);
+   return reply(404,{error:'Unexpected test path '+path});
+ });
+ return {logoutCount:()=>logoutCount};
+}
+async function login(page:Page,password='Temporary-test-password!'){
+ await page.getByLabel('E-Mail',{exact:true}).fill(user.email);
+ await page.getByLabel('Passwort',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+}
+test('successful first password change returns to login despite logout failure',async({page})=>{
+ const mock=await mockAuth(page);
+ await page.goto('/');
+ await page.evaluate(()=>localStorage.setItem('unrelated-cms-data','keep'));
+ await login(page);
+ await expect(page.getByRole('heading',{name:'Passwortwechsel erforderlich'})).toBeVisible();
+ await page.getByLabel('Aktuelles Passwort',{exact:true}).fill('Temporary-test-password!');
+ const newPasswords=page.locator('input[autocomplete="new-password"]');
+ await expect(newPasswords).toHaveCount(2);
+ await newPasswords.first().fill('New-unique-test-password!');
+ await page.getByLabel('Neues Passwort wiederholen',{exact:true}).fill('New-unique-test-password!');
+ await page.getByRole('button',{name:'Passwort ändern',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
+ await expect(page.getByText('Passwort geändert. Bitte mit dem neuen Passwort anmelden.')).toBeVisible();
+ expect(mock.logoutCount()).toBeGreaterThan(0);
+ expect(await page.evaluate(key=>localStorage.getItem(key),storageKey)).toBeNull();
+ expect(await page.evaluate(()=>localStorage.getItem('unrelated-cms-data'))).toBe('keep');
+ await login(page,'New-unique-test-password!');
+ await expect(page.getByText('Angemeldet als Testkonto.')).toBeVisible();
+});
+test('rejected CMS session is cleared automatically',async({page})=>{
+ await mockAuth(page,{rejectMe:true});
+ await page.goto('/');
+ await login(page);
+ await expect(page.getByText('Deine Sitzung ist beendet. Bitte melde dich erneut an.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
+ expect(await page.evaluate(key=>localStorage.getItem(key),storageKey)).toBeNull();
+});
+test('manual logout returns to login even if logout request hangs',async({page})=>{
+ await mockAuth(page,{mustChange:false,hangLogout:true});
+ await page.goto('/');
+ await login(page);
+ await expect(page.getByText('Angemeldet als Testkonto.')).toBeVisible();
+ await page.getByRole('button',{name:'Abmelden',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible({timeout:8000});
+ expect(await page.evaluate(key=>localStorage.getItem(key),storageKey)).toBeNull();
+});

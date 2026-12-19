@@ -91,3 +91,9 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Migration 20261219091607 angewendet und Edge Function v3 deployed. Isolierte SQL-Vertragstests, lokale Build-/Parser-/Vertragstests erfolgreich; echtes Supabase-Profil und Session-Grenzen geprüft. Security Advisor meldet bewusst fehlende Client-RLS-Policies und nicht aktivierten Schutz vor geleakten Passwörtern (Free-Tarif).
 - Offen: produktiver End-to-End-Test mit einem separaten Testkonto (Anlegen, Rollen, erstes Login, Passwortwechsel, Reset, Sperren). Permanente Kontolöschung absichtlich noch nicht umgesetzt; Konten deaktivieren. Bei einem unterbrochenen Passwortvorgang bleibt das Konto eingeschränkt und kann nach fünf Minuten erneut bearbeitet werden.
 - Weiter: B.5 GitHub OAuth, B.6 Gesamtabnahme Benutzerverwaltung. Paket C GitHub App. Produktive Webseiten-Schreibzugriffe bleiben deaktiviert. UI-Optimierung zurückgestellt.
+
+### B.4 – Logout-Hotfix
+- Erster produktiver Test meldete einen blockierten Logout nach Passwortwechsel. Einheitlicher Logout-Pfad mit begrenzter Wartezeit, Entfernung ausschließlich der projektbezogenen Auth-Speicherwerte und Neustart der Oberfläche; nach erfolgreichem Passwortwechsel automatische Weiterleitung zum Login.
+- Abgelaufene/gesperrte CMS-Sitzungen (`/me` 401/403) werden lokal beendet, ohne Backend-Berechtigungen zu lockern. Neue Browser-Regressionstests mit synthetischen Auth-Antworten (Passwortwechsel, Logout-Fehler, abgelehnte Sitzung, hängende Logout-Anfrage). Keine Änderung der Datenbank oder Nutzerpasswörter.
+
+- Alle drei isolierten Chromium-Regressionstests lokal bestanden (einschließlich erneutem Login nach Passwortwechsel); produktiver Retest durch Administrator offen.
