@@ -246,10 +246,10 @@ test('collapse navigation, filter draft list and open foreign draft read-only',a
  await expect(page.locator('.draft-row')).toHaveCount(1);await expect(page.locator('.draft-row')).toContainText('Fremder Testentwurf');
  await expect(page.getByText('Keine freigabebereiten und für dich veröffentlichbaren Entwürfe.')).toBeVisible();
  await page.getByRole('button',{name:'Öffnen',exact:true}).click();
- await expect(page.locator('input[value="Fremder Testentwurf"]')).toBeDisabled();await expect(page.getByText('Fremder Entwurf · schreibgeschützt')).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'Titel',exact:true})).toHaveValue('Fremder Testentwurf');await expect(page.getByRole('textbox',{name:'Titel',exact:true})).toBeDisabled();await expect(page.getByText('Fremder Entwurf · schreibgeschützt')).toBeVisible();
  await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Entwurf verwerfen'})).toHaveCount(0);
  await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Eigene (1)'}).click();await page.getByRole('button',{name:'Öffnen',exact:true}).click();
- await expect(page.locator('input[value="Eigener Testentwurf"]')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toBeEnabled();
+ await expect(page.getByRole('textbox',{name:'Titel',exact:true})).toHaveValue('Eigener Testentwurf');await expect(page.getByRole('textbox',{name:'Titel',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toBeEnabled();
 });
 
 test('team editor moves a player, edits QTTR and saves a private draft',async({page})=>{
@@ -558,7 +558,7 @@ test('D.3 visual editor writes Markdown, shows live preview and preserves read-o
  await visual.fill('Neuer Text');await expect(page.locator('.canvas-website')).toContainText('Neuer Text');
  await expect(page.locator('.document-preview')).toHaveCount(0);
  await page.context().route('https://www.ttf-laudenbach.de/**',r=>r.fulfill({status:200,body:''}));
- const popup=page.context().waitForEvent('page');await page.getByRole('button',{name:'Seitensimulation öffnen ↗'}).click();const preview=await popup;await expect(preview.locator('body')).toContainText('Neuer Text');await expect(preview.locator('body')).toContainText('PRIVATE SEITENSIMULATION');expect(preview.url()).toMatch(/^blob:/);await preview.close();
+ const popup=page.context().waitForEvent('page');await page.getByRole('button',{name:'Seitensimulation öffnen ↗'}).click();const preview=await popup;await expect.poll(()=>preview.url()).toMatch(/^blob:/);await expect(preview.locator('body')).toContainText('Neuer Text');await expect(preview.locator('body')).toContainText('PRIVATE SEITENSIMULATION');expect(preview.url()).toMatch(/^blob:/);await preview.close();
  await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);await expect(visual).toHaveAttribute('contenteditable','false');
 });
 
@@ -572,7 +572,7 @@ test('D.2.1 album deactivation is a private draft and can be reversed',async({pa
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
  await page.getByRole('button',{name:'Deaktivieren',exact:true}).click();await expect(page.getByText('Inaktiv · Entwurf',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);
- await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await page.getByRole('button',{name:'Aktivieren',exact:true}).click();await expect(page.getByText('Aktiv',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await page.getByRole('button',{name:'Aktivieren',exact:true}).click();await expect(page.locator('.album-card .status-tag')).toHaveText('Aktiv');
 });
 
 test('D.2.1 mediathek marks live file and removes own staged file via explicit actions',async({page})=>{
