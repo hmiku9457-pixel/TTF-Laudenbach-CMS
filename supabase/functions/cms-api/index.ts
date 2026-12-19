@@ -1,6 +1,6 @@
 // Draft Edge Function; no GitHub credentials or publication endpoints.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import {createGitHubClient} from '../_shared/github-app.mjs';
+import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
@@ -141,11 +141,20 @@ Deno.serve(async (req)=>{
  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
  if(!appId||!installationId||!privateKey)return json({error:'GitHub-Leseanbindung noch nicht eingerichtet'},503);
  // Only a read-scoped token is requested; repository writes remain disabled.
- const github=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey,allowWrites:false});
- const revision=await github.head();
- if(route==='collection')return json({items:await github.listCollection(key,revision),revision});
- const source=await github.read(target!,revision);
- return json(source?{exists:true,baseRevision:source.sha,headRevision:revision,...decodeContent(target!,source.text)}:{exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
+ try{
+   const github=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey,allowWrites:false});
+   const revision=await github.head();
+   if(route==='collection')return json({items:await github.listCollection(key,revision),revision});
+   const source=await github.read(target!,revision);
+   if(!source)return json({exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
+   let decoded;try{decoded=decodeContent(target!,source.text);}catch{throw new GitHubAppError('content_format');}
+   return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded});
+ }catch(err){
+   const failure=readFailure(err);
+   // Explicit allowlisted diagnostic only: no exception body, private key, token, or content.
+   console.warn(JSON.stringify({event:'cms.github.read.failure',stage:failure.stage,status:failure.status}));
+   return json({error:failure.message,code:'github_'+failure.stage},502);
+ }
  }
  if(req.method==='GET'){
  const {data,error}=await client.rpc('cms_list_drafts',{p_user:uid});return error?json({error:'Entwürfe konnten nicht geladen werden'},500):json({drafts:data||[]});}

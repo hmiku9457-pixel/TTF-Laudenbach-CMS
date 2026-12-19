@@ -4,43 +4,80 @@ import {createPrivateKey,sign} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 const API='https://api.github.com';
 const b64=x=>Buffer.from(x).toString('base64url');
+// Never include keys, JWTs, response bodies, or request details in errors.
+export class GitHubAppError extends Error{
+ constructor(stage,status=0){super('GitHub '+stage+(status?' HTTP '+status:''));this.name='GitHubAppError';this.stage=stage;this.status=status;}
+}
+export function readFailure(err){
+ const stage=err instanceof GitHubAppError?err.stage:'unexpected';
+ const status=err instanceof GitHubAppError&&Number.isInteger(err.status)&&err.status>=400&&err.status<=599?err.status:0;
+ const knownStages=['configuration','private_key','jwt_sign','installation_token','head','collection','read','content_format'];
+ const safeStage=knownStages.includes(stage)?stage:'unexpected';
+ const label=status?' (GitHub HTTP '+status+')':'';
+ let message;
+ switch(safeStage){
+  case 'configuration':message='GitHub-Konfiguration: App ID oder Installation ID ungültig.';break;
+  case 'private_key':message='GitHub-Konfiguration: Private Key konnte nicht eingelesen werden. Vollständigen PEM-Schlüssel in Supabase prüfen.';break;
+  case 'jwt_sign':message='GitHub-App: Signatur für die Anmeldung konnte nicht erstellt werden.';break;
+  case 'installation_token':message='GitHub-App: Installationstoken konnte nicht erstellt werden'+label+'. App ID, Private Key, Installation ID, ausgewähltes Repository und Leserechte prüfen.';break;
+  case 'head':message='GitHub-App: Hauptbranch konnte nicht gelesen werden'+label+'. Repository-Installation und Contents-Leserecht prüfen.';break;
+  case 'collection':message='GitHub-App: Inhaltsliste konnte nicht gelesen werden'+label+'.';break;
+  case 'read':message='GitHub-App: Datei konnte nicht gelesen werden'+label+'.';break;
+  case 'content_format':message='GitHub-App: Datei gelesen, aber Inhaltsformat wird nicht unterstützt.';break;
+  default:message='GitHub-Leseanbindung: unerwarteter Fehler. Administrator kontaktieren.';
+ }
+ return {stage:safeStage,status,message};
+}
+function normalizePrivateKey(value){
+ if(typeof value!=='string')throw new GitHubAppError('private_key');
+ // Dashboard fields can preserve real line breaks, escape them, or collapse whitespace.
+ const text=value.replace(/\\r\\n|\\n|\\r/g,'\n').trim();
+ const match=/^-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----([\s\S]*?)-----END \1-----$/.exec(text);
+ if(!match)throw new GitHubAppError('private_key');
+ const body=match[2].replace(/\s/g,'');
+ if(!/^[A-Za-z0-9+/]+={0,2}$/.test(body)||body.length%4!==0)throw new GitHubAppError('private_key');
+ return '-----BEGIN '+match[1]+'-----\n'+body.match(/.{1,64}/g).join('\n')+'\n-----END '+match[1]+'-----\n';
+}
 export function appJwt(appId,pem,now=Math.floor(Date.now()/1000)){
- if(!/^\d+$/.test(String(appId)))throw Error('Invalid app ID');
- const data=b64(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64(JSON.stringify({iat:now-60,exp:now+540,iss:String(appId)}));
- return data+'.'+sign('RSA-SHA256',Buffer.from(data),createPrivateKey(pem)).toString('base64url');
+ appId=String(appId).trim();
+ if(!/^[1-9]\d*$/.test(appId))throw new GitHubAppError('configuration');
+ let key;try{key=createPrivateKey(normalizePrivateKey(pem));}catch{throw new GitHubAppError('private_key');}
+ try{const data=b64(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64(JSON.stringify({iat:now-60,exp:now+540,iss:appId}));return data+'.'+sign('RSA-SHA256',Buffer.from(data),key).toString('base64url');}catch{throw new GitHubAppError('jwt_sign');}
 }
 export function createGitHubClient({owner,repo,appId,installationId,privateKey,fetchImpl=fetch,allowWrites=false}){
- if(!/^[A-Za-z0-9_.-]+$/.test(owner)||!/^[A-Za-z0-9_.-]+$/.test(repo)||!/^\d+$/.test(String(installationId)))throw Error('Invalid configuration');
+ installationId=String(installationId).trim();
+ if(!/^[A-Za-z0-9_.-]+$/.test(owner)||!/^[A-Za-z0-9_.-]+$/.test(repo)||!/^[1-9]\d*$/.test(installationId))throw new GitHubAppError('configuration');
  const root='/repos/'+owner+'/'+repo;
  let token=null,expires=0;
- async function raw(path,method,auth,body){
-  const res=await fetchImpl(API+path,{method,headers:{Authorization:'Bearer '+auth,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'TTF-Laudenbach-CMS'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  if(!res.ok){const e=new Error('GitHub HTTP '+res.status);e.status=res.status;throw e;}return await res.json();
+ async function raw(path,method,auth,body,stage){
+  let res;try{res=await fetchImpl(API+path,{method,headers:{Authorization:'Bearer '+auth,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'TTF-Laudenbach-CMS'},signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});}catch{throw new GitHubAppError(stage);}
+  if(!res.ok)throw new GitHubAppError(stage,res.status);
+  try{return await res.json();}catch{throw new GitHubAppError(stage);}
  }
  async function access(){
   if(token&&expires>Date.now()+60000)return token;
-  const r=await raw('/app/installations/'+installationId+'/access_tokens','POST',appJwt(appId,privateKey),{repositories:[repo],permissions:{contents:allowWrites?'write':'read',actions:'read'}});
-  if(typeof r.token!=='string')throw Error('Installation token missing');token=r.token;expires=Date.parse(r.expires_at);return token;
+  const r=await raw('/app/installations/'+installationId+'/access_tokens','POST',appJwt(appId,privateKey),{repositories:[repo],permissions:{contents:allowWrites?'write':'read',actions:'read'}},'installation_token');
+  if(typeof r.token!=='string'||!Number.isFinite(Date.parse(r.expires_at)))throw new GitHubAppError('installation_token');token=r.token;expires=Date.parse(r.expires_at);return token;
  }
- async function call(path,method='GET',body){
+ async function call(path,method='GET',body,stage='repository'){
   if(method!=='GET'&&!allowWrites)throw Error('Repository writes disabled');
-  return raw(root+path,method,await access(),body);
+  return raw(root+path,method,await access(),body,stage);
  }
  const sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
  function allowedPath(path){
   return /^(content\/news\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/custom-pages\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/site\/(albums|navigation|links|teams|club|training|membership|sponsors|documents|newsletter|layouts|settings|legal)\.json|content\/(screenshot-import|ranglisten-import)\/aktuell\.json)$/.test(path);
  }
- async function head(){const r=await call('/git/ref/heads/main');if(!sha(r.object?.sha))throw Error('Invalid main ref');return r.object.sha;}
+ async function head(){const r=await call('/git/ref/heads/main','GET',undefined,'head');if(!sha(r.object?.sha))throw new GitHubAppError('head');return r.object.sha;}
  async function read(path,ref){
   if(!allowedPath(path)||!sha(ref))throw Error('Invalid file reference');
-  try{const r=await call('/contents/'+path.split('/').map(encodeURIComponent).join('/')+'?ref='+ref);if(r.type!=='file'||!sha(r.sha)||r.encoding!=='base64'||typeof r.content!=='string')throw Error('Unsupported file response');return {sha:r.sha,text:Buffer.from(r.content,'base64').toString('utf8')};}
-  catch(e){if(e.status===404)return null;throw e;}
+  try{const r=await call('/contents/'+path.split('/').map(encodeURIComponent).join('/')+'?ref='+ref,'GET',undefined,'read');if(r.type!=='file'||!sha(r.sha)||r.encoding!=='base64'||typeof r.content!=='string')throw new GitHubAppError('read');return {sha:r.sha,text:Buffer.from(r.content,'base64').toString('utf8')};}
+  catch(e){if(e instanceof GitHubAppError&&e.stage==='read'&&e.status===404)return null;throw e;}
  }
  async function listCollection(module,ref){
   if(!sha(ref)||!['news','custom_pages'].includes(module))throw Error('Invalid collection');
   const dir=module==='news'?'content/news':'content/custom-pages';
-  const r=await call('/contents/'+dir+'?ref='+ref);
-  if(!Array.isArray(r)||r.length>=1000)throw Error('Collection requires pagination');
+  const r=await call('/contents/'+dir+'?ref='+ref,'GET',undefined,'collection');
+  if(!Array.isArray(r)||r.length>=1000)throw new GitHubAppError('collection');
   return r.filter(f=>f.type==='file'&&/^[a-z0-9][a-z0-9_-]{0,119}\.md$/.test(f.name)).map(f=>f.name.slice(0,-3)).sort();
  }
  async function prepare(plan,expectedHead){

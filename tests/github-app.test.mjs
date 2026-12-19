@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,verify} from 'node:crypto';import {appJwt,createGitHubClient} from '../supabase/functions/_shared/github-app.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,verify} from 'node:crypto';import {appJwt,createGitHubClient,GitHubAppError,readFailure} from '../supabase/functions/_shared/github-app.mjs';
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const pem=privateKey.export({type:'pkcs1',format:'pem'});
 const sha=c=>c.repeat(40);
 test('GitHub app JWT is signed, short-lived, and uses app ID',()=>{const token=appJwt('123',pem,1000);const [header,payload,signature]=token.split('.');assert.equal(JSON.parse(Buffer.from(payload,'base64url')).iss,'123');assert.equal(JSON.parse(Buffer.from(payload,'base64url')).exp,1540);assert.ok(verify('RSA-SHA256',Buffer.from(header+'.'+payload),publicKey,Buffer.from(signature,'base64url')));});
@@ -18,3 +18,31 @@ const config={owner:'test',repo:'test',appId:'123',installationId:'456',privateK
 test('dry-run reads only, repository writes disabled by default',async()=>{const m=mock(),c=createGitHubClient({...config,fetchImpl:m.fetchImpl});assert.equal((await c.prepare(plan,sha('a')))[0].path,plan[0].path);await assert.rejects(c.commit(plan,sha('a'),'test'));assert.equal(m.calls.filter(x=>x.m!=='GET'&&!x.p.includes('access_tokens')).length,0);await assert.rejects(c.prepare([{...plan[0],path:'.github/workflows/x.yml'}],sha('a')));});
 test('atomic mock commit uses non-force and catches branch conflict',async()=>{const m=mock(),c=createGitHubClient({...config,fetchImpl:m.fetchImpl,allowWrites:true});assert.equal((await c.commit(plan,sha('a'),'test')).state,'committed');assert.equal(m.calls.find(x=>x.m==='PATCH').body.force,false);const n=mock({conflict:true}),d=createGitHubClient({...config,fetchImpl:n.fetchImpl,allowWrites:true});assert.equal((await d.commit(plan,sha('a'),'test')).state,'conflict');assert.equal(n.calls.some(x=>x.m==='PATCH'),false);});
 test('uncertain response is not blindly retried',async()=>{const m=mock({uncertain:true}),c=createGitHubClient({...config,fetchImpl:m.fetchImpl,allowWrites:true});assert.equal((await c.commit(plan,sha('a'),'test')).state,'uncertain');assert.equal(m.calls.filter(x=>x.m==='PATCH').length,1);});
+
+test('PEM pasted in multiline, escaped, or flattened form signs the same payload',()=>{
+ const token=appJwt('123',pem,1000);
+ assert.equal(appJwt(' 123 ',pem.replace(/\n/g,'\\n'),1000),token);
+ assert.equal(appJwt('123',pem.replace(/\n/g,' '),1000),token);
+ const other=privateKey.export({type:'pkcs8',format:'pem'});
+ assert.equal(appJwt('123',other,1000),token);
+ assert.throws(()=>appJwt('123','not a key'),err=>err instanceof GitHubAppError&&err.stage==='private_key');
+});
+test('installation failure is distinguished from a missing file and never leaks response body',async()=>{
+ const fetchImpl=async()=>({ok:false,status:404,json:async()=>({secret:'never-show-this'})});
+ const client=createGitHubClient({...config,fetchImpl});
+ await assert.rejects(client.read('content/site/teams.json',sha('a')),err=>{
+   const failure=readFailure(err);
+   assert.equal(failure.stage,'installation_token');
+   assert.equal(failure.status,404);
+   assert.ok(!JSON.stringify(failure).includes('never-show-this'));
+   return true;
+ });
+ const failure=readFailure(Error('secret that must not appear'));
+ assert.equal(failure.stage,'unexpected');
+ assert.ok(!JSON.stringify(failure).includes('secret that must not appear'));
+});
+test('read-only token is scoped to the website and read permissions',async()=>{
+ const m=mock(),c=createGitHubClient({...config,repo:'TTF-Laudenbach',fetchImpl:m.fetchImpl});
+ await c.head();
+ assert.deepEqual(m.calls[0].body,{repositories:['TTF-Laudenbach'],permissions:{contents:'read',actions:'read'}});
+});
