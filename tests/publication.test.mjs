@@ -25,7 +25,7 @@ test('direct sport changes are limited to allowlisted fields and shared league t
  const d={module:'tables',operation:'update',base_revision:a,content:{changes}};
  const plan=await planSport(git,a,[d]);
  assert.equal(plan.length,3);assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren3')).content)[0].punkte,'4:0');
- await assert.rejects(planSport(git,b,[d]));
+ assert.equal((await planSport(git,b,[d])).length,3);
  await assert.rejects(planSport(git,a,[{...d,content:{changes:[{...changes[0],changes:{mannschaft:'bad'}}]}}]));
 });
 test('preview blocks overlapping and stale editorial drafts',async()=>{
@@ -92,4 +92,33 @@ test('operational status respects module rights and never invents missing workfl
  assert.equal(status.dataUpdates.length,1);assert.equal(status.dataUpdates[0].changedAt,null);
  assert.equal(status.imports.find(i=>i.id==='scraper.yml').available,false);
  assert.equal(status.website,null);assert.ok(!requested.includes('ranglisten-screenshot-import.yml'));
+});
+
+test('older results and schedules survive unrelated publications but refuse overlap, missing identity and conflicting mirrors',async()=>{
+ const x={datum:'Sa., 12.12.2026',heim:'TTF Laudenbach III',gast:'TSV Beispiel',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const unrelated={...x,gast:'Andere Mannschaft',ergebnis:null};
+ const draft={id:'result',module:'results',operation:'update',base_revision:a,content:{changes:sportChanges('results',[x],[{...x,ergebnis:'9:4'}],'Herren3')}};
+ const makeGit=(now,old=[x,unrelated])=>({read:async(path,ref)=>path.endsWith('overrides.json')?null:{sha:ref,text:JSON.stringify(path.includes('Herren3')||path.toLowerCase().includes('startseite')?(ref===a?old:now):[])}});
+ const plan=await planSport(makeGit([{...x,uhrzeit:'19:00'},{...unrelated,ergebnis:'9:2'}]),b,[draft]);
+ const rows=JSON.parse(plan.find(x=>x.path.includes('Herren3')).content);
+ assert.equal(rows[0].ergebnis,'9:4');assert.equal(rows[0].uhrzeit,'19:00');assert.equal(rows[1].ergebnis,'9:2');
+ await assert.rejects(planSport(makeGit([{...x,ergebnis:'4:9'},unrelated]),b,[draft]),/Versionskonflikt.*ergebnis/);
+ await assert.rejects(planSport(makeGit([{...x,datum:'So., 13.12.2026'},unrelated]),b,[draft]),/Versionskonflikt/);
+ assert.ok((await planSport(makeGit([{...x,ergebnis:'9:4'},unrelated]),b,[draft])).length);
+ const schedule={id:'date',module:'schedules',operation:'update',base_revision:a,content:{changes:sportChanges('schedules',[x],[{...x,uhrzeit:'20:00'}],'Herren3')}};
+ const scheduled=await planSport(makeGit([{...x,ergebnis:'9:4'},unrelated]),b,[schedule]);
+ assert.equal(JSON.parse(scheduled.find(x=>x.path.includes('Herren3')).content)[0].ergebnis,'9:4');
+ const derby={...x,gast:'TTF Laudenbach II'};
+ const derbyDraft={...draft,content:{changes:sportChanges('results',[derby],[{...derby,ergebnis:'9:4'}],'Herren3')}};
+ const derbyGit={read:async(path,ref)=>path.endsWith('overrides.json')?null:{sha:ref,text:JSON.stringify(path.includes('Herren3')?[derby]:path.includes('Herren2')?[ref===a?derby:{...derby,ergebnis:'4:9'}]:[])}};
+ await assert.rejects(planSport(derbyGit,b,[derbyDraft]),/Versionskonflikt.*ergebnis/);
+});
+
+test('older table draft merges other rows and refuses a changed counter in the same row',async()=>{
+ const first={mannschaft:'A',rang:'1',siege:'1',unentschieden:'0',niederlagen:'0',spiele:'9:3'},second={...first,mannschaft:'B',rang:'2'};
+ const draft={id:'table',module:'tables',operation:'update',base_revision:a,content:{changes:sportChanges('tables',[first],[{...first,siege:'2',spiele:'18:6'}],'Herren2')}};
+ const git=now=>({read:async(path,ref)=>path.endsWith('overrides.json')?null:{sha:ref,text:JSON.stringify(ref===a?[first,second]:now)}});
+ const p=await planSport(git([first,{...second,siege:'2',spiele:'18:5'}]),b,[draft]);
+ assert.equal(JSON.parse(p.find(x=>x.path.includes('Herren3')).content).find(x=>x.mannschaft==='B').spiele,'18:5');
+ await assert.rejects(planSport(git([{...first,niederlagen:'1',spiele:'13:12'},second]),b,[draft]),/Versionskonflikt/);
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import type {ReviewDraft} from './DraftReview';
+import type {ReviewDraft,Check} from './DraftReview';
 export const summaryModules=['results','schedules','tables'];
 type SportSource={head:string;teams:Record<string,{rows:any[]}>};
 const fields:Record<string,string>={ergebnis:'Ergebnis',datum:'Datum',uhrzeit:'Uhrzeit',spielort:'Spielort',siege:'Siege',unentschieden:'Unentschieden',niederlagen:'Niederlagen',spiele:'Spielverhältnis',rang:'Rang',partien:'Partien',spieleDifferenz:'Differenz',punkte:'Punkte'};
@@ -9,11 +9,11 @@ function matchInfo(key:string){
  try{const [datum,heim,gast]=JSON.parse(key);return [String(datum),String(heim)+' – '+String(gast)];}
  catch{return ['',key];}
 }
-export function SportDraftSummary({draft,source}:{draft:ReviewDraft;source?:SportSource|null}){
+export function SportDraftSummary({draft,source,check}:{draft:ReviewDraft;source?:SportSource|null;check?:Check}){
  if(!summaryModules.includes(draft.module)||!Array.isArray(draft.content?.changes))return null;
  const changes=draft.content.changes.filter((c:any)=>c&&typeof c.team==='string'&&typeof c.key==='string'&&c.changes&&typeof c.changes==='object');
  if(!changes.length)return <p className="muted">Keine Sportdatenänderungen im Entwurf.</p>;
- const comparable=source&&source.head===draft.base_revision;
+ const comparable=source&&(source.head===draft.base_revision||(check?.compatibleBase&&check.version===draft.version&&check.checkedHead===source.head&&['ready','editing'].includes(check.status)));
  const teams=[...new Set<string>(changes.map((c:any)=>c.team))];
  return <div className="sport-draft-summary">
   <strong>{changes.length} geänderte {changes.length===1?'Zeile':'Zeilen'} · {teams.length} {teams.length===1?'Mannschaft':'Mannschaften'}</strong>

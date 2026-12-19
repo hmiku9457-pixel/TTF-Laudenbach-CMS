@@ -2,7 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
-import {readSport,sportFields} from '../_shared/sport-data.mjs';
+import {readSport,sportFields,verifySportBase} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
 import {cachedGit,inspectDraft,duplicateTargets,failureStatus} from '../_shared/draft-review.mjs';
 import {readRepoRanking,readSourceLinks,draftResultOverlay} from '../_shared/ranking-data.mjs';
@@ -244,7 +244,7 @@ Deno.serve(async (req)=>{
  if(pe||!(perms||[]).some((p:{code:string})=>p.code===module+'.read'))return json({error:'Keine Berechtigung'},403);
  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
- try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey});const head=await git.head();
+ try{const git=cachedGit(createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey}));const head=await git.head();
  if(module==='ranking'){
   const ranking=await readRepoRanking(git,head);
   let resultDraft;
@@ -252,9 +252,22 @@ Deno.serve(async (req)=>{
    const {data:visible,error}=await client.rpc('cms_list_drafts',{p_user:uid});
    if(!error)resultDraft=(visible||[]).find((d:any)=>d.owner_id===uid&&d.module==='results'&&d.object_key==='results:batch');
   }
+  if(resultDraft&&resultDraft.base_revision!==head){
+   try{await verifySportBase(git,head,resultDraft);resultDraft={...resultDraft,base_revision:head};}catch{/* Incompatible result drafts stay excluded from ranking. */}
+  }
   return json({head,ranking,resultOverlay:draftResultOverlay(ranking,head,resultDraft)});
  }
- return json(await readSport(git,head,module));}catch{return json({error:'Sportdaten konnten nicht geladen werden'},502);}
+ const requestedDraft=new URL(req.url).searchParams.get('draftId');
+ let draftCheck;
+ if(requestedDraft){
+  if(!isUuid(requestedDraft))return json({error:'Ungültiger Entwurf'},400);
+  const {data:visible,error}=await client.rpc('cms_list_drafts',{p_user:uid});
+  if(error)return json({error:'Entwürfe konnten nicht geladen werden'},500);
+  const d=(visible||[]).find((d:any)=>d.id===requestedDraft&&d.module===module);
+  if(!d)return json({error:'Entwurf nicht verfügbar'},403);
+  if(d.base_revision!==head)draftCheck=await inspectDraft(git,head,d);
+ }
+ return json({...await readSport(git,head,module),draftCheck});}catch{return json({error:'Sportdaten konnten nicht geladen werden'},502);}
  }
  if(route==='content'||route==='collection'){
  const urlParams=new URL(req.url).searchParams;

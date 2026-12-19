@@ -16,7 +16,7 @@ Stand: 19.12.2026. Zieladresse: https://cms.ttf-laudenbach.de/ (erst mit gültig
 - Quellenlinks: Spielplan-/Tabellenlinks manuell verwalten.
 ## Freigabe und Veröffentlichung
 1. Entwurf speichern und zur Freigabe bereitstellen. Jede Inhaltsänderung zieht die Freigabe zurück.
-2. In „Entwürfe“ Autoren, Status und Sportdatenänderungen prüfen. Bei Versionskonflikt nicht blind überschreiben; Quellstand und gewünschte Änderung erneut abstimmen.
+2. In „Entwürfe“ Autoren, Status und Sportdatenänderungen prüfen. Bei Versionskonflikt nicht blind überschreiben; Quellstand und gewünschte Änderung erneut abstimmen. Ergebnis-, Tabellen- und Spielplanentwürfe behalten ihre ursprüngliche Basis. Ändert sich der GitHub-Stand, prüft das CMS die betroffenen Zeilen/Felder einschließlich gespiegelter Daten. Ohne Überschneidung bleibt die Veröffentlichung möglich; ältere Sportentwürfe sind bis zur Veröffentlichung oder bewussten Neuerstellung nur lesbar. Bei einem Konflikt bleibt der Entwurf mitsamt seinen Werten erhalten.
 3. Freigabeberechtigte Person wählt einzelne oder bis zu 20 passende Entwürfe und prüft die Vorschau. Die Rolle entscheidet, ob eigene oder nur fremde Entwürfe freigegeben werden dürfen.
 4. Erst bei aktivierter produktiver Freigabe und nach ausdrücklicher Bestätigung veröffentlichen.
 5. „Commit erstellt“ ist noch keine Live-Bestätigung. Verlauf aktualisieren und die Vereinswebseite kontrollieren. Bei unklarem Status nicht erneut klicken, sondern Administrator informieren.

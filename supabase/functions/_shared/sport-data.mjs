@@ -53,6 +53,67 @@ export function sportChanges(module,base,next,team){
   return Object.keys(changes).length?[{team,key:key(base[i],module),changes}]:[];
  });
 }
+const isSportModule=m=>Object.hasOwn(sportFields,m);
+const isDerby=r=>[r.heim,r.gast].every(x=>String(x).toLowerCase().startsWith('ttf laudenbach'));
+const mirrorTeams=(module,entry,row)=>module==='tables'?(entry.team==='Herren2'||entry.team==='Herren3'?['Herren2','Herren3']:[entry.team]):isDerby(row)?sportTeams.filter(t=>t.startsWith('Jugend')===entry.team.startsWith('Jugend')):[entry.team];
+const summaryPaths=['assets/data/spieleStartseite.json','assets/data/startseiteSpiele.json'];
+const matchesSummary=(r,entry,module)=>key(r,module)===entry.key&&(!r.klasse||!(/^[EJ] /.test(r.klasse))||r.klasse.startsWith(entry.team.startsWith('Jugend')?'J ':'E '));
+function assertSportDraft(d){
+ const m=d.module,c=d.content;
+ if(!isSportModule(m)||d.operation!=='update'||typeof d.base_revision!=='string'||!/^[a-f0-9]{40}$/.test(d.base_revision))throw Error('Ungültige Sportdatenbasis.');
+ if(!Array.isArray(c?.changes)||!c.changes.length||c.changes.length>500)throw Error('Keine gültigen Sportdatenänderungen vorhanden.');
+ for(const e of c.changes){
+  if(!e||!sportTeams.includes(e.team)||typeof e.key!=='string'||!e.changes||typeof e.changes!=='object'||Array.isArray(e.changes)||!Object.keys(e.changes).length||Object.entries(e.changes).some(([field,val])=>!sportFields[m].includes(field)||!valid(field,val)))throw Error('Ungültige Sportdatenänderung.');
+  if(m==='tables'&&!Object.keys(e.changes).some(f=>tableEditable.includes(f)))throw Error('Rang, Partien, Differenz und Punkte werden automatisch berechnet.');
+ }
+}
+/**
+ * A draft's immutable base is an old Git commit, not a global lock. Compare
+ * every intended target to the exact old file at that commit. Never infer
+ * identity via team names alone or silently apply a changed match date.
+ */
+export async function verifySportBase(git,head,draft){
+ assertSportDraft(draft);
+ if(draft.base_revision===head)return;
+ const module=draft.module,base=draft.base_revision,cache=new Map();
+ const get=async(path,ref)=>{
+  const id=path+'@'+ref;
+  if(!cache.has(id))cache.set(id,(async()=>{const r=await git.read(path,ref);if(!r)throw Error('Versionskonflikt: frühere oder aktuelle Sportdatei nicht verfügbar: '+path);const arr=JSON.parse(r.text);if(!Array.isArray(arr))throw Error('Versionskonflikt: ungültige Sportdatei: '+path);return arr;})());
+  return cache.get(id);
+ };
+ const conflict=(e,path,what)=>{throw Error('Versionskonflikt: '+e.team+' · '+e.key+' · '+what+' ('+path.split('/').at(-1)+'). Entwurf bleibt erhalten.');};
+ const find=(rows,e)=>rows.filter(r=>key(r,module)===e.key);
+ const check=(old,current,e,path,fields)=>{
+  for(const field of fields){
+   // Identical independently applied values are compatible, but table rows
+   // use all raw counters as a unit (their totals/rank depend on each other).
+   if(!same(old[field],current[field])&&!(Object.hasOwn(e.changes,field)&&same(e.changes[field],current[field])))conflict(e,path,field+' wurde inzwischen geändert');
+  }
+ };
+ for(const e of draft.content.changes){
+  const origin=file(e.team,module);
+  const old=find(await get(origin,base),e),now=find(await get(origin,head),e);
+  if(old.length!==1||now.length!==1)conflict(e,origin,'Begegnung/Zeile wurde geändert, entfernt oder ist nicht eindeutig');
+  const fields=module==='tables'?tableEditable:Object.keys(e.changes);
+  check(old[0],now[0],e,origin,fields);
+  for(const t of mirrorTeams(module,e,old[0])){
+   if(t===e.team)continue;
+   const path=file(t,module),prev=find(await get(path,base),e),next=find(await get(path,head),e);
+   if(module==='tables'||prev.length||next.length){
+    if(prev.length!==1||next.length!==1)conflict(e,path,'gespiegelte Zeile wurde geändert, entfernt oder ist nicht eindeutig');
+    check(prev[0],next[0],e,path,fields);
+   }
+  }
+  if(module!=='tables')for(const path of summaryPaths){
+   const prev=(await get(path,base)).filter(r=>matchesSummary(r,e,module)),next=(await get(path,head)).filter(r=>matchesSummary(r,e,module));
+   // The start-page projection may omit a match at a later point; only
+   // compare rows that the publication will actually overwrite.
+   if(!next.length)continue;
+   if(prev.length>1||next.length!==1)conflict(e,path,'gespiegelte Begegnung nicht eindeutig');
+   check(prev[0]||old[0],next[0],e,path,fields);
+  }
+ }
+}
 export async function planSport(git,head,drafts){
  const loaded=new Map(),changed=new Set(),registryChanges=[];
  async function get(path){if(!loaded.has(path)){const r=await git.read(path,head);if(!r)throw Error('Sportdatei fehlt: '+path);const rows=JSON.parse(r.text);loaded.set(path,{...r,rows,originalRows:structuredClone(rows)});}return loaded.get(path);}
@@ -61,13 +122,11 @@ export async function planSport(git,head,drafts){
  const registry=registrySource?JSON.parse(registrySource.text):{version:1,overrides:[]};
  for(const d of drafts){
   const module=d.module,c=d.content;
-  if(d.operation!=='update'||d.base_revision!==head)throw Error('Sportdatenbasis geändert.');if(!Array.isArray(c.changes)||!c.changes.length||c.changes.length>500)throw Error('Keine gültigen Sportdatenänderungen vorhanden.');
+  await verifySportBase(git,head,d);
   for(const entry of c.changes){
-   if(!sportTeams.includes(entry.team)||typeof entry.key!=='string'||!entry.changes||!Object.keys(entry.changes).length||Object.entries(entry.changes).some(([field,val])=>!sportFields[module].includes(field)||!valid(field,val)))throw Error('Ungültige Sportdatenänderung.');
-   if(module==='tables'&&!Object.keys(entry.changes).some(f=>tableEditable.includes(f)))throw Error('Rang, Partien, Differenz und Punkte werden automatisch berechnet.');
    const targets=module==='tables'?(entry.team==='Herren2'||entry.team==='Herren3'?['Herren2','Herren3']:[entry.team]):sportTeams;
    let found=false;const sourceData=await get(file(entry.team,module)),originalIndex=sourceData.originalRows.findIndex(r=>key(r,module)===entry.key),original=sourceData.originalRows[originalIndex];
-   if(!original)throw Error('Sportdatenzeile nicht gefunden.');
+   if(!original||sourceData.originalRows.filter(r=>key(r,module)===entry.key).length!==1)throw Error('Sportdatenzeile nicht eindeutig gefunden.');
    if(module==='schedules'&&entry.changes.datum&&entry.changes.datum!==original.datum&&(original.ergebnis||sourceData.rows[originalIndex]?.ergebnis))throw Error('Termin einer gespielten Begegnung separat prüfen.');
    for(const team of targets){
     if(module!=='tables'&&team!==entry.team&&(team.startsWith('Jugend')!==entry.team.startsWith('Jugend')||![original.heim,original.gast].every(x=>String(x).toLowerCase().startsWith('ttf laudenbach'))))continue;
