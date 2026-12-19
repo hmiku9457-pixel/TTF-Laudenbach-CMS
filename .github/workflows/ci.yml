@@ -48,5 +48,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: |
           psql -v ON_ERROR_STOP=1 -f tests/sql/fixture.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/bootstrap/schema.sql
+          for migration in supabase/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$migration"; done
           psql -v ON_ERROR_STOP=1 -f tests/sql/contract.sql
