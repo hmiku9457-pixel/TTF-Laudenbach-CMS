@@ -4,11 +4,11 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 - [x] 0A–0D Konzept, Entscheidungen, Repository, Zugriff
 - [x] 0E Dokumentation
 - [x] 0F Bestandsaufnahme (Schema, Importer, Workflowverträge; siehe inventory.md)
-- [ ] 0G Supabase-Projekt verbinden (separater Account)
+- [x] 0G Supabase-Projekt verbinden (separater Account, Frankfurt)
 - [x] 0H Schnittstellenentwurf
 - [x] 0I Teststrategie
 ## Phase 1
-- [ ] 1A React/Vite, Pages, CI, Versionsanzeige (Build/Deployment abnehmen)
+- [x] 1A React/Vite, Pages, CI, Versionsanzeige (Build/Deployment)
 - [ ] 1B DB, Storage, Migrationen (Projekt erforderlich)
 - [ ] 1C Auth, Konten, Passwortwechsel
 - [ ] 1D Benutzer, Rollen, RLS
@@ -64,3 +64,10 @@ CI: https://github.com/hmiku9457-pixel/TTF-Laudenbach-CMS/actions/runs/475419599
 - [ ] Browser-OCR mit echten Screenshots, produktive Medienverwaltung, WYSIWYG, vollständiger Sportimport und Ranglistenworkflow, Benutzer-/Rollenverwaltung im Backend, Veröffentlichungsscheduler, Live-Status.
 Phase 0: 8/9 organisatorische Schritte vorbereitet/erledigt, 0G offen (Supabase). 1A Code & CI erledigt, Pages offen. 1B–1F vorbereitete Implementierungen, keine produktive Abnahme. 1G–1Q erste Demo- bzw. teilweise produktive Editor-Implementierung, kein 1:1-Funktionsabschluss. 1R–1V ausstehend.
 Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
+
+## 19.12.2026 – Paket A, Infrastruktur
+- GitHub Pages Deployment erfolgreich; Custom Domain später.
+- Vereinsprojekt in Frankfurt (`cwrsupgyjmribmthcvoz`) eingerichtet. London-Projekt entfernt.
+- Zwei Migrationen angewendet und im Repository versioniert: 12 Tabellen mit RLS, 5 Rollen, 66 Berechtigungen, 3 private Storage-Buckets. Keine Browser-Grants oder direkt aufrufbare CMS-RPCs, Audit-Log gegen UPDATE/DELETE/TRUNCATE durch service_role geschützt. Produktive Schreibzugriffe deaktiviert.
+- Security Advisor: nur erwartete INFO-Hinweise für bewusst fehlende Client-Policies. Performance: fehlende FK-Indizes ergänzt, ungenutzte Indizes erwartbar bei leerer Datenbank.
+- Offen: Repository-Variablen, Auth, Edge Functions, Integrationstests, Domain. Historische Blocker oben beschreiben den Stand vom 05.12.
