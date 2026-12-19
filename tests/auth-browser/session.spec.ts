@@ -301,13 +301,21 @@ test('password reset result appears beside the selected account action and does 
 test('schedule OCR text correction shows original screenshot and marks changed team',async({page})=>{
  await mockAuth(page,{mustChange:false,permissions:['schedules.read','schedules.update']});
  const row={datum:'Sa., 16.01.2027',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
- const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row]:[]}]));
+ const unchanged={...row,datum:'So., 17.01.2027',gast:'TSV Gleich',uhrzeit:'15:00'};
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row,unchanged]:[]}]));
  await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
  await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();await page.getByRole('button',{name:/Screenshot-Import/}).click();
  await page.locator('input[type=file]').setInputFiles({name:'original.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ywAAAAASUVORK5CYII=','base64')});
  await expect(page.getByRole('img',{name:'Screenshot original.png',exact:true})).toBeVisible();
- await page.getByLabel('OCR-Text').fill('Sa. 23.01.2027 19:45 2 TTF Laudenbach TSV Beispiel');await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
+ await page.getByLabel('OCR-Text').fill('So. 17.01.2027 15:00 1 TTF Laudenbach TSV Gleich');
+ await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
+ await expect(page.getByText('Keine Terminänderungen erkannt.',{exact:true})).toBeVisible();
+ await expect(page.locator('.import-game')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Geprüfte Werte in Entwurf übernehmen'})).toBeDisabled();
+ await page.getByLabel('OCR-Text').fill('Sa. 23.01.2027 19:45 2 TTF Laudenbach TSV Beispiel\nSo. 17.01.2027 15:00 1 TTF Laudenbach TSV Gleich');await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
  await expect(page.getByText('Terminänderung',{exact:true})).toBeVisible();
+ await expect(page.locator('.import-game')).toHaveCount(1);
+ await expect(page.getByText('1 unveränderte Partie ausgeblendet.',{exact:true})).toBeVisible();
  await page.getByLabel('Alle ausgewählten Werte und Zuordnungen anhand des Originals geprüft.').check();
  await page.getByRole('button',{name:'Geprüfte Werte in Entwurf übernehmen'}).click();
  await expect(page.locator('.workspace-item').filter({hasText:'Herren 1'})).toContainText('Ungespeichert');

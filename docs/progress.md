@@ -165,3 +165,6 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 
 ### Stabilisierung 2 – Hotfix Ranglisten-Vorschau
 - Globalen Sidebar-Stil auf die eigentliche Seitennavigation begrenzt; Ranglisten-Vorschau als eigenständige Inhaltsregion mit explizitem Textkontrast, kompakter Tabelle (Rang, Spieler, Einsätze), farblicher Änderung und Differenz, fixierter Tabellenüberschrift und separat scrollbarer Liste. Suche und Betroffenenfilter bleiben erhalten. Keine Änderung der Veröffentlichungs- oder Ranglistenberechnung.
+
+### Stabilisierung 2 – Spielplan-OCR
+- Beim Erkennen werden unveränderte, eindeutig zugeordnete Termine in der Korrekturliste ausgeblendet; Hinweise auf die Zahl ausgeblendeter Partien und keine Terminänderungen. Unvollständige, mehrdeutige oder geänderte Einträge bleiben prüfbar; manuell zum Bearbeiten ausgewählte Zeilen bleiben während der Bearbeitung sichtbar. Keine Änderung an Ergebnis- oder Tabellen-OCR oder Veröffentlichungslogik.
