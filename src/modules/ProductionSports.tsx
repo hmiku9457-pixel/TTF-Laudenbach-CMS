@@ -149,7 +149,29 @@ export function ProductionRanking({permissions,uid,drafts,refresh,openedDraft,on
  {g.status==='erfasst'&&!g.editable&&<p>Dieser Spielbericht ist bereits im Ranglistenbestand enthalten und kann nicht erneut hinzugefügt werden.</p>}
  {can&&(g.status==='fehlt'||g.editable)&&g.ergebnis&&<><OcrInput key={g.key} onBusy={setOcrBusy} onText={v=>{setRaw(v);setSelected([...autoSelection(v,people).selected]);setConfirmed(false);}}/><label className="field">OCR-Text korrigieren<textarea value={raw} onChange={e=>{setRaw(e.target.value);setConfirmed(false);}} rows={3}/></label><button disabled={busy||ocrBusy} onClick={()=>{setSelected([...autoSelection(raw,people).selected]);setConfirmed(false);}}>Spieler erkennen</button><h3>Aufstellung prüfen und korrigieren ({selected.length})</h3><input aria-label="Spieler filtern" placeholder="Spieler suchen" value={search} onChange={e=>setSearch(e.target.value)}/><div className="ranking-people">{people.filter((p:any)=>p.eligible&&(selected.includes(p.name)||p.name.toLowerCase().includes(search.toLowerCase()))).sort((a:any,b:any)=>Number(selected.includes(b.name))-Number(selected.includes(a.name))).map((p:any)=><label className="check" key={p.name}><input type="checkbox" checked={selected.includes(p.name)} disabled={busy||ocrBusy} onChange={e=>{setSelected(v=>e.target.checked?[...v,p.name]:v.filter(n=>n!==p.name));setConfirmed(false);}}/>{p.name}</label>)}</div><label className="check notice"><input type="checkbox" checked={confirmed} disabled={busy||ocrBusy} onChange={e=>setConfirmed(e.target.checked)}/>Tatsächliche vollständige Aufstellung bestätigt</label><button disabled={busy||ocrBusy||!!error} onClick={()=>{setReports(v=>[...v.filter(r=>r.key!==g.key),{key:g.key,players:selected,confirmed:true,revision:g.revision,expectedResult:g.ergebnis}]);setMessage('Bericht vorgemerkt. Entwurf speichern.');}}>Bericht vormerken</button>{confirmed&&error&&<p role="alert">{error}</p>}</>}
  {can&&reports.some(r=>r.key===g.key)&&<button disabled={busy||ocrBusy} onClick={()=>{setReports(v=>v.filter(r=>r.key!==g.key));setSelected([]);setConfirmed(false);}}>Vormerkung entfernen</button>}{foreign&&<p>Vorgemerkte Spieler: {reports.find(r=>r.key===g.key)?.players?.join(', ')||'—'}</p>}</>}</div>
- <aside className="panel ranking-preview"><h2>Live-Preview der Rangliste</h2><p>Gesamteinsätze und Rang · {rankRows.length} Spieler · {changedRows.length} Änderungen</p><input aria-label="Rangliste durchsuchen" placeholder="Spieler suchen" value={rankSearch} onChange={e=>setRankSearch(e.target.value)}/><label className="check"><input type="checkbox" checked={onlyChanges} onChange={e=>setOnlyChanges(e.target.checked)}/>Nur betroffene Spieler</label>{shownRows.map((p:any)=><div className={'ranking-preview-row '+(p.next!==Number(p.spiele)||p.nextRank!==p.rang?'changed':'')} key={p.name}><b>{p.nextRank}. {p.name}</b><small>{p.nextRank!==p.rang?'Rang '+(p.rang??'—')+' → '+p.nextRank:'Rang '+p.nextRank}</small><div className="rank-count">{p.next!==Number(p.spiele)?<>{p.spiele} → <strong>{p.next}</strong></>:<strong>{p.next}</strong>}</div></div>)}{!shownRows.length&&<p>{rankRows.length?'Keine passenden Spieler.':'Ranglistenbestand fehlt.'}</p>}</aside></div></>}<p role="status">{message}</p></section>;
+ <section className="panel ranking-preview" aria-labelledby="ranking-preview-title">
+ <div className="ranking-preview-controls">
+  <h2 id="ranking-preview-title">Live-Preview der Rangliste</h2>
+  <div className="ranking-preview-summary"><span>{rankRows.length} Spieler</span><span className={'tag '+(changedRows.length?'accent':'')}>{changedRows.length} Änderungen</span></div>
+  <input aria-label="Rangliste durchsuchen" placeholder="Spieler suchen" value={rankSearch} onChange={e=>setRankSearch(e.target.value)}/>
+  <label className="check"><input type="checkbox" checked={onlyChanges} onChange={e=>setOnlyChanges(e.target.checked)}/>Nur betroffene Spieler</label>
+ </div>
+ <div className="ranking-preview-scroll">
+  <table className="ranking-preview-table" aria-label="Voraussichtliche Ewige Rangliste">
+   <colgroup><col className="ranking-pos-col"/><col/><col className="ranking-games-col"/></colgroup>
+   <thead><tr><th scope="col">Rang</th><th scope="col">Spieler</th><th scope="col">Einsätze</th></tr></thead>
+   <tbody>{shownRows.map((p:any)=>{
+    const difference=p.next-Number(p.spiele),rankChanged=p.rang!==p.nextRank,changed=difference!==0||rankChanged;
+    return <tr className={changed?'changed':''} key={p.name}>
+     <td className="rank-position"><strong>{p.nextRank}.</strong>{rankChanged&&p.rang!=null&&<small>vorher {p.rang}.</small>}</td>
+     <td className="rank-player">{p.name}</td>
+     <td className="rank-count">{difference!==0?<><span>{p.spiele} → <strong>{p.next}</strong></span><small className={'rank-delta '+(difference>0?'positive':'negative')}>{difference>0?'+':''}{difference}</small></>:<strong>{p.next}</strong>}</td>
+    </tr>;
+   })}</tbody>
+  </table>
+  {!shownRows.length&&<p className="ranking-preview-empty">{rankRows.length?'Keine passenden Spieler.':'Ranglistenbestand fehlt.'}</p>}
+ </div>
+ </section></div></>}<p role="status">{message}</p></section>;
 }
 
 export function ProductionLinks({permissions,uid,drafts,refresh,openedDraft,onGuard}:Props){

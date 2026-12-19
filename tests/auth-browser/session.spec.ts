@@ -320,10 +320,20 @@ test('ranking displays full preview and stages a report from an own score draft'
  const fixture={key:'fixture-one',datum:'2026-12-12',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,status:'ergebnis-fehlt',teams:[1],editable:false,revision:null,previousPlayers:[]};
  await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),ranking:{saison:'2026/27',begegnungen:[fixture],spieler:players.map(name=>({name,eligible:true})),standings:players.map((name,i)=>({name,rang:i+1,spiele:10-i}))},resultOverlay:{results:{'fixture-one':'9:4'},warning:''}}}));
  await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
- await expect(page.locator('.ranking-preview')).toContainText('Anna Beispiel');await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
+ const preview=page.locator('.ranking-preview');
+ await expect(preview).toContainText('Anna Beispiel');
+ await expect(preview.getByRole('heading')).toHaveCSS('color','rgb(23, 35, 49)');
+ await expect(preview.getByRole('table')).toHaveCSS('color','rgb(23, 35, 49)');
+ await expect(preview.getByRole('row')).toHaveCount(4); // table header and all three players
+ await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
  await expect(page.getByText('Ergebnis aus deinem privaten Entwurf.',{exact:false})).toBeVisible();
  for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
  await page.getByRole('checkbox',{name:'Tatsächliche vollständige Aufstellung bestätigt'}).check();await page.getByRole('button',{name:'Bericht vormerken'}).click();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
- await expect(page.locator('.ranking-preview')).toContainText('10 → 11');
+ await expect(preview).toContainText('10 → 11');
+ await expect(preview.locator('tbody tr.changed')).toHaveCount(3);
+ await expect(preview.locator('tbody tr.changed').first()).toHaveCSS('color','rgb(21, 78, 50)');
+ await expect(preview.locator('.rank-delta').first()).toHaveText('+1');
+ await preview.getByRole('textbox',{name:'Rangliste durchsuchen'}).fill('Anna');
+ await expect(preview.locator('tbody tr')).toHaveCount(1);
 });
