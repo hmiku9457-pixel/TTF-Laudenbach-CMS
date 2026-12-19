@@ -4,6 +4,14 @@ import {createGitHubClient} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
+const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid=(v:unknown):v is string=>typeof v==='string'&&uuidPattern.test(v);
+function sessionId(token:string):string|null{
+ try{const p=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');const value=JSON.parse(atob(p.padEnd(Math.ceil(p.length/4)*4,'='))).session_id;return isUuid(value)?value:null;}catch{return null;}
+}
+function temporaryPassword(){const bytes=crypto.getRandomValues(new Uint8Array(24));return 'Aa!'+btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function validPassword(value:unknown):value is string{return typeof value==='string'&&value.length>=12&&new TextEncoder().encode(value).length<=72;}
+
 async function body(req:Request){
  if(!(req.headers.get('content-type')||'').includes('application/json'))throw Error('content-type');
  if(!req.body)throw Error('body');
@@ -20,7 +28,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -30,18 +38,70 @@ Deno.serve(async (req)=>{
  const {data:auth,error:authError}=await client.auth.getUser(token);
  if(authError||!auth.user)return json({error:'Ungültige Sitzung'},401);
  const uid=auth.user.id;
- const {data:profile,error}=await client.from('profiles').select('id,display_name,active,must_change_password').eq('id',uid).maybeSingle();
+ const {data:profile,error}=await client.from('profiles').select('id,display_name,active,must_change_password,password_operation_at').eq('id',uid).maybeSingle();
  if(error)return json({error:'Profilprüfung fehlgeschlagen'},500);
  if(!profile?.active)return json({error:'Konto nicht freigeschaltet'},403);
+ // Only decode the session claim after Auth has validated the token. Check its current database session.
+ const sid=sessionId(token);if(!sid)return json({error:'Sitzung ungültig. Bitte neu anmelden.'},401);
+ const {data:sessionCurrent,error:sessionError}=await client.rpc('cms_session_valid',{p_user:uid,p_session:sid});
+ if(sessionError)return json({error:'Sitzungsprüfung fehlgeschlagen'},500);
+ if(!sessionCurrent)return json({error:'Sitzung beendet. Bitte neu anmelden.'},401);
+
  if(route==='me'){
  const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
- return json({profile,permissions:(permissions||[]).map((p:{code:string})=>p.code),productionWrites:false});}
+ return json({profile:{id:profile.id,display_name:profile.display_name,active:profile.active,must_change_password:profile.must_change_password,passwordPending:Boolean(profile.password_operation_at&&Date.now()-new Date(profile.password_operation_at).getTime()<300000)},permissions:(permissions||[]).map((p:{code:string})=>p.code),productionWrites:false});}
+
+ if(route==='change-password'){
+   let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+   if(typeof b.currentPassword!=='string'||new TextEncoder().encode(b.currentPassword).length>72||!validPassword(b.newPassword)||b.currentPassword===b.newPassword||!auth.user.email)return json({error:'Neues Passwort: mindestens 12 Zeichen, maximal 72 UTF-8-Bytes und nicht das alte Passwort.'},400);
+   // Reauthenticate using the current password with a separate non-service client. No password is logged or stored by the CMS.
+   const anon=Deno.env.get('SUPABASE_ANON_KEY');if(!anon)return json({error:'Passwortprüfung noch nicht eingerichtet'},503);
+   const checkClient=createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}});
+   const {data:verified,error:verifyError}=await checkClient.auth.signInWithPassword({email:auth.user.email,password:b.currentPassword});
+   if(verifyError||verified.user?.id!==uid)return json({error:'Aktuelles Passwort ist falsch oder die Anmeldung ist nicht mehr gültig'},401);
+   // Revoke only the extra verification session, not the user's current session.
+   await checkClient.auth.signOut({scope:'local'}).catch(()=>{});
+   const {data:operation,error:prep}=await client.rpc('cms_password_prepare',{p_actor:uid,p_target:uid,p_kind:'self',p_revision:null,p_session:sid});
+   if(prep||!operation)return json({error:prep?.code==='40001'?'Passwortvorgang läuft bereits. Bitte später erneut versuchen.':'Sitzung ungültig oder Passwortwechsel nicht erlaubt'},prep?.code==='40001'?409:403);
+   const {error:updateError}=await client.auth.admin.updateUserById(uid,{password:b.newPassword});
+   const {error:finishError}=await client.rpc('cms_password_finish',{p_actor:uid,p_target:uid,p_operation:operation,p_success:!updateError});
+   if(updateError||finishError)return json({error:'Passwortwechsel konnte nicht vollständig abgeschlossen werden. Bitte abmelden und erneut anmelden; bei Problemen Administrator kontaktieren.'},500);
+   return json({changed:true,signInAgain:true});
+ }
  if(profile.must_change_password)return json({error:'Passwortwechsel erforderlich; Administrator kontaktieren'},403);
- if(route==='administration'||route==='admin-mutate'){
+ if(route==='administration'||route==='admin-mutate'||route==='account-create'||route==='password-reset'){
  const {data:allowedAdmin,error:adminError}=await client.rpc('cms_admin_allowed',{p_actor:uid});
  if(adminError)return json({error:'Administrationsprüfung fehlgeschlagen'},500);
  if(!allowedAdmin)return json({error:'Nur Administratoren dürfen Benutzer und Rollen verwalten'},403);
+ if(route==='account-create'||route==='password-reset'){
+   let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+   if(!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<1)return json({error:'Bitte Verwaltung neu laden'},400);
+   if(route==='account-create'){
+     if(typeof b.email!=='string'||b.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)||typeof b.displayName!=='string'||b.displayName.trim().length<1||b.displayName.trim().length>80||!Array.isArray(b.roleIds)||b.roleIds.length<1||b.roleIds.length>100||!b.roleIds.every(isUuid)||b.emailConfirmed!==true)return json({error:'E-Mail, Name, mindestens eine Rolle und manuelle Identitätsbestätigung erforderlich'},400);
+     const {data:state,error:stateErr}=await client.rpc('cms_admin_state',{p_actor:uid});
+     if(stateErr)return json({error:'Keine Berechtigung'},403);
+     if(state.revision!==b.expectedRevision)return json({error:'Verwaltung wurde verändert. Bitte neu laden.'},409);
+     if(!b.roleIds.every((id:string)=>state.roles.some((r:{id:string})=>r.id===id)))return json({error:'Unbekannte Rolle'},400);
+     const password=temporaryPassword();
+     const {data:created,error:createError}=await client.auth.admin.createUser({email:b.email.trim().toLowerCase(),password,email_confirm:true});
+     if(createError||!created.user)return json({error:'Konto konnte nicht angelegt werden. E-Mail-Adresse und ggf. bestehendes Konto prüfen.'},409);
+     const {data:createdProfile,error:profileError}=await client.rpc('cms_account_create_profile',{p_actor:uid,p_new_user:created.user.id,p_name:b.displayName,p_roles:b.roleIds,p_revision:b.expectedRevision,p_session:sid});
+     if(profileError)return json({error:'Auth-Konto angelegt, CMS-Profil nicht bestätigt. Bitte Verwaltung neu laden, Konto freischalten und ein neues temporäres Passwort erzeugen.'},409);
+     return json({id:created.user.id,revision:createdProfile.revision,temporaryPassword:password},201);
+   }
+   if(!isUuid(b.userId)||b.userId===uid)return json({error:'Wähle ein anderes bestehendes Konto. Das eigene Passwort wird über Mein Passwort geändert.'},400);
+   const {data:target,error:targetError}=await client.auth.admin.getUserById(b.userId);
+   if(targetError||!target.user||!target.user.email)return json({error:'Benutzerkonto nicht gefunden'},404);
+   const {data:operation,error:prep}=await client.rpc('cms_password_prepare',{p_actor:uid,p_target:b.userId,p_kind:'reset',p_revision:b.expectedRevision,p_session:sid});
+   if(prep||!operation)return json({error:prep?.code==='40001'?'Verwaltung geändert oder Passwortvorgang läuft. Bitte neu laden.':'Passwortreset nicht erlaubt oder Profil fehlt'},prep?.code==='40001'?409:403);
+   const password=temporaryPassword();
+   const {error:updateError}=await client.auth.admin.updateUserById(b.userId,{password});
+   const {error:finishError}=await client.rpc('cms_password_finish',{p_actor:uid,p_target:b.userId,p_operation:operation,p_success:!updateError});
+   if(updateError||finishError)return json({error:'Passwortreset nicht vollständig abgeschlossen. Konto bleibt eingeschränkt; später erneut zurücksetzen.'},500);
+   return json({id:b.userId,temporaryPassword:password});
+ }
+
  if(route==='administration'){
    const {data:state,error:stateError}=await client.rpc('cms_admin_state',{p_actor:uid});
    if(stateError)return json({error:stateError.code==='42501'?'Keine Berechtigung':'Verwaltung konnte nicht geladen werden'},stateError.code==='42501'?403:500);
