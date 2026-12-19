@@ -484,3 +484,45 @@ test('insecure non-local origin does not offer login or initialize Auth',async({
  await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toHaveCount(0);
  expect(authRequests).toBe(0);
 });
+
+
+async function broadcastSessionRefresh(page:Page){
+ await page.evaluate(key=>{
+  const session=JSON.parse(localStorage.getItem(key)!);
+  const channel=new BroadcastChannel(key);
+  channel.postMessage({event:'TOKEN_REFRESHED',session});channel.close();
+ },storageKey);
+}
+test('same-user session refresh preserves current editor and unsaved content while rights revalidate',async({page})=>{
+ await mockAuth(page,{mustChange:false,newsEditor:true});
+ await page.route(origin+'/functions/v1/cms-api/collection?*',r=>r.fulfill({headers:cors,json:{items:['beispiel'],revision:'a'.repeat(40)}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),headRevision:'a'.repeat(40),content:{title:'Beispiel-News',summary:'Test'},body:''}}));
+ await page.goto('/');await login(page);
+ await sidebar(page,'News').click();
+ const title=page.locator('fieldset.content-fields input').first();
+ await expect(title).toHaveValue('Beispiel-News');
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
+ await title.fill('Ungespeicherte Eingabe');
+ let release:()=>void=()=>{};
+ const pending=new Promise<void>(r=>{release=r;});
+ let checks=0;
+ await page.route(origin+'/functions/v1/cms-api/me',async r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+  checks++;await pending;
+  return r.fulfill({headers:cors,json:{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:false},permissions:['news.read','news.update'],productionWrites:false}});
+ });
+ await broadcastSessionRefresh(page);
+ await expect.poll(()=>checks).toBeGreaterThan(0);
+ try{
+  await expect(title).toHaveValue('Ungespeicherte Eingabe');
+  await expect(title).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Entwurf speichern',exact:true})).toBeEnabled();
+ }finally{release();}
+ await expect(title).toHaveValue('Ungespeicherte Eingabe');
+ await expect(sidebar(page,'News')).toHaveAttribute('aria-current','page');
+ // If the server invalidates this session on a later refresh, the existing logout stays mandatory.
+ await page.route(origin+'/functions/v1/cms-api/me',r=>r.fulfill({status:r.request().method()==='OPTIONS'?204:401,headers:cors,json:{error:'Sitzung beendet'}}));
+ await broadcastSessionRefresh(page);
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
+ await expect(page.getByText('Deine Sitzung ist beendet. Bitte melde dich erneut an.')).toBeVisible();
+});

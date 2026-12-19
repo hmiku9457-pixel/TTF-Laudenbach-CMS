@@ -25,12 +25,25 @@ function Demo(){
 export default function App(){
  const [demo,setDemo]=useState(location.hash==='#demo'),[session,setSession]=useState<Session|null>(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState(takeAuthNotice),[profile,setProfile]=useState<any>(null),[signingOut,setSigningOut]=useState(false);
  useEffect(()=>{const hash=()=>setDemo(location.hash==='#demo');window.addEventListener('hashchange',hash);return()=>window.removeEventListener('hashchange',hash);},[]);
- useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data}=supabase.auth.onAuthStateChange((_event,s)=>{setSession(s);setProfile(null);});return()=>data.subscription.unsubscribe();},[]);
+ useEffect(()=>{
+  if(!supabase)return;
+  let alive=true,authEventSeen=false;
+  const applySession=(s:Session|null)=>{
+   if(!alive)return;
+   setSession(s);
+   // Same-user refresh/focus events must not unmount the workspace while /me revalidates.
+   // Sign-out or account changes still clear the previous user's profile immediately.
+   setProfile((p:any)=>s&&p?.profile?.id===s.user.id?p:null);
+  };
+  const {data}=supabase.auth.onAuthStateChange((_event,s)=>{authEventSeen=true;applySession(s);});
+  supabase.auth.getSession().then(({data})=>{if(!authEventSeen)applySession(data.session);}).catch(()=>{});
+  return()=>{alive=false;data.subscription.unsubscribe();};
+ },[]);
  const logout=(notice='')=>{setSigningOut(true);setProfile(null);setPassword('');void signOutCms(notice);};
- useEffect(()=>{let alive=true;if(session&&!signingOut){api('me').then(p=>{if(alive&&p.profile?.id===session.user.id)setProfile(p);}).catch(e=>{if(!alive)return;if(e instanceof ApiError&&(e.status===401||e.status===403)){logout(e.status===403?'Konto nicht freigeschaltet. Bitte Administrator kontaktieren.':'Deine Sitzung ist beendet. Bitte melde dich erneut an.');}else setMessage(e.message);});}return()=>{alive=false;};},[session,signingOut]);
+ useEffect(()=>{let alive=true;if(session&&!signingOut){api('me').then(p=>{if(!alive)return;if(p.profile?.id===session.user.id)setProfile(p);else logout('Deine Sitzung konnte nicht bestätigt werden. Bitte melde dich erneut an.');}).catch(e=>{if(!alive)return;if(e instanceof ApiError&&(e.status===401||e.status===403)){logout(e.status===403?'Konto nicht freigeschaltet. Bitte Administrator kontaktieren.':'Deine Sitzung ist beendet. Bitte melde dich erneut an.');}else setMessage(e.message);});}return()=>{alive=false;};},[session,signingOut]);
  if(demo)return <Demo/>;
  const client=supabase;
  if(signingOut)return <main className="login"><div className="panel"><p role="status">Du wirst abgemeldet …</p></div></main>;
- if(client&&session&&profile?.profile?.id===session.user.id&&profile.profile.active&&!profile.profile.must_change_password)return <Production key={session.user.id} me={profile} onSignOut={()=>logout()} onPasswordChanged={()=>logout('Passwort geändert. Bitte mit dem neuen Passwort anmelden.')}/>;
- return <main className="login"><div className="panel"><h1>TTF Laudenbach CMS</h1><p>Redaktionssystem · v0.4.0</p>{!client?<><p>Supabase ist noch nicht konfiguriert. Produktive Anmeldung und Veröffentlichung sind deaktiviert.</p><a className="button" href="#demo">Lokale Demo öffnen</a></>:session?<>{profile?.profile?.must_change_password?<PasswordChange required pending={Boolean(profile.profile.passwordPending)} onDone={()=>logout('Passwort geändert. Bitte mit dem neuen Passwort anmelden.')}/>:<p>Freigabe und Rechte werden geprüft.</p>}<button onClick={()=>logout()}>Abmelden</button></>:<><form onSubmit={async e=>{e.preventDefault();const {error}=await client.auth.signInWithPassword({email,password});setMessage(error?.message||'');setPassword('');}}><label className="field">E-Mail<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label className="field">Passwort<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Anmelden</button></form><p>Passwort vergessen? Bitte an den Administrator wenden.</p><a href="#demo">Lokale Demo</a></>}<p role="status">{message}</p></div></main>;
+ if(client&&session&&profile?.profile?.id===session.user.id&&profile.profile.active&&!profile.profile.must_change_password)return <Production key={session.user.id+':'+[...profile.permissions].sort().join('|')} me={profile} onSignOut={()=>logout()} onPasswordChanged={()=>logout('Passwort geändert. Bitte mit dem neuen Passwort anmelden.')}/>;
+ return <main className="login"><div className="panel"><h1>TTF Laudenbach CMS</h1><p>Redaktionssystem · v0.4.0</p>{!client?<><p>Supabase ist noch nicht konfiguriert. Produktive Anmeldung und Veröffentlichung sind deaktiviert.</p><a className="button" href="#demo">Lokale Demo öffnen</a></>:session?<>{profile?.profile?.id===session.user.id&&profile.profile.must_change_password?<PasswordChange required pending={Boolean(profile.profile.passwordPending)} onDone={()=>logout('Passwort geändert. Bitte mit dem neuen Passwort anmelden.')}/>:<p>Freigabe und Rechte werden geprüft.</p>}<button onClick={()=>logout()}>Abmelden</button></>:<><form onSubmit={async e=>{e.preventDefault();const {error}=await client.auth.signInWithPassword({email,password});setMessage(error?.message||'');setPassword('');}}><label className="field">E-Mail<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label className="field">Passwort<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Anmelden</button></form><p>Passwort vergessen? Bitte an den Administrator wenden.</p><a href="#demo">Lokale Demo</a></>}<p role="status">{message}</p></div></main>;
 }
