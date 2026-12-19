@@ -71,3 +71,9 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Zwei Migrationen angewendet und im Repository versioniert: 12 Tabellen mit RLS, 5 Rollen, 66 Berechtigungen, 3 private Storage-Buckets. Keine Browser-Grants oder direkt aufrufbare CMS-RPCs, Audit-Log gegen UPDATE/DELETE/TRUNCATE durch service_role geschützt. Produktive Schreibzugriffe deaktiviert.
 - Security Advisor: nur erwartete INFO-Hinweise für bewusst fehlende Client-Policies. Performance: fehlende FK-Indizes ergänzt, ungenutzte Indizes erwartbar bei leerer Datenbank.
 - Offen: Repository-Variablen, Auth, Edge Functions, Integrationstests, Domain. Historische Blocker oben beschreiben den Stand vom 05.12.
+
+## 19.12.2026 – Paket B, Schritt B.1
+- SQL-/Build-/Browser-Tests der ersten Migrationen erfolgreich: https://github.com/hmiku9457-pixel/TTF-Laudenbach-CMS/actions/runs/50466122907.
+- Repository-Variablen für Frankfurt vom Administrator gesetzt. Erneuter Pages-Build wird geprüft.
+- `cms-api` v1 in Frankfurt deployed mit Gateway-JWT-Prüfung plus serverseitiger `auth.getUser(token)`-Prüfung und aktueller DB-Berechtigungsprüfung. Ohne Bearer-Token liefert GET /me HTTP 401. Noch kein echter Login getestet.
+- Bestehende Importmap (`deno.json`) für gemeinsame YAML-Verarbeitung beim Deployment verwendet. Keine produktive GitHub-Schreibfunktion.
