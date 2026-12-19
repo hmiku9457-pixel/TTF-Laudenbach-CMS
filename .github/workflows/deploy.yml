@@ -18,13 +18,43 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Require GitHub Actions Pages source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build_type="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)"
+          if [ "$build_type" != workflow ]; then
+            echo "::error::Set Settings > Pages > Source to GitHub Actions (current: $build_type)"
+            exit 1
+          fi
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - name: Build CMS with configured Supabase project
+        run: |
+          test -n "$VITE_SUPABASE_URL" || { echo "::error::VITE_SUPABASE_URL is missing"; exit 1; }
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            sb_publishable_*) ;;
+            *) echo "::error::VITE_SUPABASE_PUBLISHABLE_KEY must be a publishable key"; exit 1 ;;
+          esac
+          npm run build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_BUILD_SHA: ${{ github.sha }}
+      - name: Verify Vite output and record build
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('dist/index.html', 'utf8');
+          const match = html.match(/<script[^>]+src="\.\/(assets\/[A-Za-z0-9_-]+\.js)"/);
+          if (!match || html.includes('/src/main.tsx') || !fs.existsSync('dist/' + match[1])) {
+            throw new Error('Invalid Vite production entrypoint');
+          }
+          if (!fs.readFileSync('dist/' + match[1], 'utf8').includes(process.env.GITHUB_SHA)) {
+            throw new Error('Build revision missing from JavaScript bundle');
+          }
+          fs.writeFileSync('dist/build-info.json', JSON.stringify({ commit: process.env.GITHUB_SHA, bundle: match[1] }));
+          JS
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -38,3 +68,32 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify actual live deployment
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          python - <<'PY'
+          import json, os, re, time, urllib.parse, urllib.request
+          base = os.environ['SITE_URL'].rstrip('/') + '/'
+          expected = os.environ['GITHUB_SHA']
+          def read(path):
+              url = urllib.parse.urljoin(base, path) + '?commit=' + expected
+              with urllib.request.urlopen(urllib.request.Request(url, headers={'Cache-Control': 'no-cache'}), timeout=10) as r:
+                  return r.read().decode('utf-8')
+          for attempt in range(12):
+              try:
+                  info = json.loads(read('build-info.json'))
+                  assert info['commit'] == expected, 'Previous deployment still visible'
+                  bundle = info['bundle']
+                  assert re.fullmatch(r'assets/[A-Za-z0-9_-]+\.js', bundle), 'Invalid asset path'
+                  html = read('index.html')
+                  assert './' + bundle in html and '/src/main.tsx' not in html, 'Wrong live entrypoint'
+                  assert expected in read(bundle), 'Live JavaScript does not match the deployed revision'
+                  print('Live Pages verified: ' + expected)
+                  break
+              except Exception as exc:
+                  print(f'Attempt {attempt+1}/12: {exc}', flush=True)
+                  if attempt == 11:
+                      raise SystemExit('Live deployment was not verified; check Pages Source and propagation.')
+                  time.sleep(10)
+          PY
