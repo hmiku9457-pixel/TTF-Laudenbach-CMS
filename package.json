@@ -14,19 +14,21 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
+    "@tesseract.js-data/deu": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "yaml": "2.8.2",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
     "tesseract.js": "5.1.1",
     "tesseract.js-core": "5.1.1",
-    "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "yaml": "2.8.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "@types/react": "19.0.12",
     "@types/react-dom": "19.0.4",
     "typescript": "5.8.3",
-    "vite": "6.4.1",
-    "@playwright/test": "1.56.1"
+    "vite": "6.4.1"
   }
 }
