@@ -7,7 +7,7 @@ function accessToken(sequence:number){
  const payload={sub:user.id,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:'00000000-0000-0000-0000-00000000000'+sequence};
  return Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url')+'.test-signature';
 }
-async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false,administrator=false,disabledProfile=false}={}){
+async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false,administrator=false,disabledProfile=false,newsReader=false}={}){
  let changed=!mustChange,loginCount=0,logoutCount=0;
  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
  await page.route(origin+'/**',async route=>{
@@ -30,7 +30,7 @@ async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=fal
    if(path==='/functions/v1/cms-api/me'){
      if(disabledProfile)return reply(403,{error:'Konto nicht freigeschaltet'});
      if(rejectMe||(changed&&mustChange&&loginCount===1))return reply(401,{error:'Sitzung beendet'});
-     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:administrator?['users.manage','roles.manage']:[],productionWrites:false});
+     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:administrator?['users.manage','roles.manage']:newsReader?['news.read']:[],productionWrites:false});
    }
    if(path==='/functions/v1/cms-api/change-password'){
      changed=true;
@@ -145,4 +145,31 @@ test('CMS sign-in requires only email and password without GitHub or public sign
  await expect(page.getByRole('button',{name:/GitHub anmelden|Registrieren/})).toHaveCount(0);
  await login(page);
  await expect(page.getByText('Angemeldet als Testkonto.')).toBeVisible();
+});
+
+test('read-only News loads collection, opens first entry, keeps publication disabled',async({page})=>{
+ await mockAuth(page,{mustChange:false,newsReader:true});
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ let contentCalls=0;
+ await page.route(origin+'/functions/v1/cms-api/collection?*',async route=>{
+   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   expect(new URL(route.request().url()).searchParams.get('key')).toBe('news');
+   return route.fulfill({headers:cors,json:{items:['beispiel-eins','beispiel-zwei'],revision:'a'.repeat(40)}});
+ });
+ await page.route(origin+'/functions/v1/cms-api/content?*',async route=>{
+   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   contentCalls++;
+   const key=new URL(route.request().url()).searchParams.get('key');
+   return route.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),headRevision:'a'.repeat(40),content:{title:key==='news:beispiel-eins'?'Beispiel-News eins':'Beispiel-News zwei'},body:''}});
+ });
+ await page.goto('/');await login(page);
+ await page.getByRole('button',{name:'News',exact:true}).click();
+ await expect(page.getByText('2 Einträge aus GitHub geladen.')).toBeVisible();
+ await expect(page.getByLabel('Eintrag',{exact:true})).toHaveValue('beispiel-eins');
+ await expect(page.locator('input[value="Beispiel-News eins"]')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await page.getByLabel('Eintrag',{exact:true}).selectOption('beispiel-zwei');
+ await expect.poll(()=>contentCalls).toBe(2);
+ await expect(page.locator('input[value="Beispiel-News zwei"]')).toBeVisible();
 });

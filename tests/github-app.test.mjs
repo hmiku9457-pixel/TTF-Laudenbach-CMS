@@ -46,3 +46,17 @@ test('read-only token is scoped to the website and read permissions',async()=>{
  await c.head();
  assert.deepEqual(m.calls[0].body,{repositories:['TTF-Laudenbach'],permissions:{contents:'read',actions:'read'}});
 });
+test('collection listing reads allowed markdown names and ignores unrelated files and directories',async()=>{
+ const fetchImpl=async(url)=>{
+  const path=new URL(url).pathname;
+  if(path.includes('/access_tokens'))return {ok:true,json:async()=>({token:'synthetic',expires_at:'2099-01-01T00:00:00Z'})};
+  if(path.endsWith('/contents/content/news'))return {ok:true,json:async()=>[
+   {type:'file',name:'training-bei-den-tischtennis-freunden-laudenbach.md'},
+   {type:'file',name:'cms-anderungen-test.md'},{type:'file',name:'wochenruckblick.md'},{type:'file',name:'vierelemente-sponsort-jacken.md'},
+   {type:'dir',name:'not-a-file.md'},{type:'file',name:'README.txt'}
+  ]};
+  throw Error('Unexpected mocked route');
+ };
+ const client=createGitHubClient({...config,fetchImpl});
+ assert.deepEqual(await client.listCollection('news',sha('a')),['cms-anderungen-test','training-bei-den-tischtennis-freunden-laudenbach','vierelemente-sponsort-jacken','wochenruckblick']);
+});
