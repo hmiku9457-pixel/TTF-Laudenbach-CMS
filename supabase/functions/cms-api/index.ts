@@ -1,6 +1,6 @@
 // Authenticated CMS API. GitHub credentials remain server-side.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
+import {createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 import {readSport,sportFields,verifySportBase} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
@@ -220,6 +220,13 @@ Deno.serve(async (req)=>{
  try{plan=await planDrafts(github,head,ds);await github.prepare(plan,head);}
  catch(e){const failure=failureStatus(e);return json({error:'Sammelprüfung: '+failure.reason,checks:checks.map(c=>{const ids=(e as any)?.draftIds;const ranking=ds.some((d:any)=>d.module==='ranking');const affected=ids?.includes(c.id)||ranking||(!ids&&!ranking&&checks.some(other=>other.id!==c.id&&c.files?.some(f=>f!=='content/site/sport-overrides.json'&&other.files?.includes(f))));return {...c,status:affected?'conflict':c.status,reason:affected?failure.reason:'Einzelprüfung bestanden; keine eindeutige Konfliktzuordnung.'};})},409);}
  }catch(e){return json({error:failureStatus(e).reason},409);}
+ // Confirm that the installation actually grants Contents write before starting any publication job.
+ // The preview remains read-only against the website repository.
+ let writer:ReturnType<typeof createGitHubClient>|undefined;
+ if(enabled){
+  try{writer=createGitHubClient({...config,allowWrites:true});await writer.checkWriteAccess();}
+  catch(e){const failure=writeFailure(e);return json({error:failure.message,code:failure.code},502);}
+ }
  if(route==='preview-publication')return json({head,enabled,files:plan.map((p:any)=>({path:p.path,operation:p.operation}))});
  if(!enabled)return json({error:'Live-Veröffentlichung noch gesperrt'},403);
  if(b.head!==head||!isUuid(b.idempotencyKey))return json({error:'Vorschau veraltet; erneut prüfen'},409);
@@ -229,13 +236,12 @@ Deno.serve(async (req)=>{
  const {error:fe}=await client.from('publication_files').insert(plan.map((p:any)=>({job_id:job,path:p.path,operation:p.operation})));
  let state='failed',commit=null,code=fe?'files_not_recorded':null;
  if(!fe){try{
-    const writer=createGitHubClient({...config,allowWrites:true});
-    const result=await writer.commit(plan,head,'CMS: redaktionelle Freigabe '+job);
-    state=result.state;commit=result.candidateCommit;
- }catch{code='github_write_failed';}}
+    const result=await writer!.commit(plan,head,'CMS: redaktionelle Freigabe '+job);
+    state=result.state;commit=result.candidateCommit;code=result.errorCode??null;
+ }catch(e){code=writeFailure(e).code;}}
  const {data:finished,error:finishError}=await client.rpc('cms_finish_publication',{p_job:job,p_state:state,p_commit:commit,p_error:code});
  if(finishError||!finished)return json({error:'Veröffentlichungsstatus unklar. Nicht erneut ausführen; Verlauf prüfen.',job},500);
- return json({job,state,commit});
+ return json({job,state,commit,errorCode:code});
  }
  if(route==='sports'||route==='ranking-data'){
  const module=route==='ranking-data'?'ranking':new URL(req.url).searchParams.get('module')||'';

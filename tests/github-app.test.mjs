@@ -1,9 +1,9 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,verify} from 'node:crypto';import {appJwt,createGitHubClient,GitHubAppError,readFailure} from '../supabase/functions/_shared/github-app.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {generateKeyPairSync,verify} from 'node:crypto';import {appJwt,createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../supabase/functions/_shared/github-app.mjs';
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const pem=privateKey.export({type:'pkcs1',format:'pem'});
 const sha=c=>c.repeat(40);
 test('GitHub app JWT is signed, short-lived, and uses app ID',()=>{const token=appJwt('123',pem,1000);const [header,payload,signature]=token.split('.');assert.equal(JSON.parse(Buffer.from(payload,'base64url')).iss,'123');assert.equal(JSON.parse(Buffer.from(payload,'base64url')).exp,1540);assert.ok(verify('RSA-SHA256',Buffer.from(header+'.'+payload),publicKey,Buffer.from(signature,'base64url')));});
 function mock({conflict=false,uncertain=false}={}){const calls=[];let heads=0;const fetchImpl=async(url,opt)=>{const p=new URL(url).pathname,m=opt.method,body=opt.body&&JSON.parse(opt.body);calls.push({p,m,body});let value;
- if(p.includes('/access_tokens'))value={token:'mock',expires_at:'2099-01-01T00:00:00Z'};
+ if(p.includes('/access_tokens'))value={token:'mock',expires_at:'2099-01-01T00:00:00Z',permissions:{contents:body.permissions.contents}};
  else if(p.endsWith('/git/ref/heads/main'))value={object:{sha:conflict&&++heads>1?sha('f'):sha('a')}};
  else if(p.includes('/contents/'))value={type:'file',sha:sha('b'),encoding:'base64',content:'e30='};
  else if(p.includes('/git/commits/')&&m==='GET')value={tree:{sha:sha('c')}};
@@ -67,4 +67,14 @@ test('fixed roster data files are allowed by the migration adapter',async()=>{
   assert.ok(await c.prepare([{...plan[0],path}],sha('a')));
  }
  await assert.rejects(c.read('assets/data/other.json',sha('a')));
+});
+
+test('write preflight only requests scoped token and rejects missing Contents write permission',async()=>{
+ const m=mock(),c=createGitHubClient({...config,repo:'TTF-Laudenbach',fetchImpl:m.fetchImpl,allowWrites:true});
+ assert.equal(await c.checkWriteAccess(),true);
+ assert.equal(m.calls.length,1);assert.deepEqual(m.calls[0].body,{repositories:['TTF-Laudenbach'],permissions:{contents:'write'}});
+ const d=createGitHubClient({...config,allowWrites:true,fetchImpl:async()=>({ok:true,json:async()=>({token:'never-display-token',expires_at:'2099-01-01T00:00:00Z',permissions:{contents:'read'}})})});
+ await assert.rejects(d.checkWriteAccess(),e=>writeFailure(e).code==='github_write_permission');
+ const denied=createGitHubClient({...config,allowWrites:true,fetchImpl:async()=>({ok:false,status:422,json:async()=>({secret:'never-show-body'})})});
+ await assert.rejects(denied.checkWriteAccess(),e=>{const f=writeFailure(e);assert.equal(f.code,'github_installation_token_422');assert.ok(!JSON.stringify(f).includes('never-show-body'));return true;});
 });

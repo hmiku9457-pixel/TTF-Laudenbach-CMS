@@ -20,3 +20,5 @@
 4. Einmal veröffentlichen, Actions und Live-Website einschließlich korrekter Sportdaten prüfen. Audit und Verlauf abgleichen. Erst dann Sammelveröffentlichung mit echten, passenden Änderungen testen.
 5. Bei Fehler/Unsicherheit sofort Sperre wieder aktivieren, nicht blind wiederholen. Dauerhafte Freigabe erst nach fachlicher Abnahme.
 6. Alt-CMS/öffentliche Redaktionsansichten erst nach Paket D und Übergabe abschalten. Keine Änderungen an der öffentlichen Website bzw. vorhandenen Entwürfen durch das CMS-Deployment selbst.
+
+- Produktive Vorschau: Bei aktiver Live-Freigabe wird zusätzlich ein auf das Webseiten-Repository beschränktes Contents-Schreibtoken geprüft, ohne Dateien zu ändern. GitHub-App muss tatsächlich Contents: Read and write besitzen; nach Änderung der App-Rechte auch Installation bestätigen. Fehlercodes enthalten nur geprüfte Stufe und HTTP-Status, keine Zugangsdaten.

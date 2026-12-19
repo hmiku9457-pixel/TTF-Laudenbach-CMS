@@ -28,6 +28,16 @@ export function readFailure(err){
  }
  return {stage:safeStage,status,message};
 }
+// Only allowlisted stages and numeric HTTP statuses leave the server.
+export function writeFailure(err){
+ const stages=['configuration','private_key','jwt_sign','installation_token','write_permission','head','read','base_commit','blob','tree','commit','update_ref'];
+ const stage=err instanceof GitHubAppError&&stages.includes(err.stage)?err.stage:'unexpected';
+ const status=err instanceof GitHubAppError&&Number.isInteger(err.status)&&err.status>=400&&err.status<=599?err.status:0;
+ const code='github_'+stage+(status?'_'+status:'');
+ const label=status?' (GitHub HTTP '+status+')':'';
+ const messages={installation_token:'GitHub-Schreibtoken konnte nicht erstellt werden. Contents: Read and write in der App und der Installation prüfen.',write_permission:'GitHub hat dem Installationstoken kein Contents-Schreibrecht erteilt. App-Berechtigung und Installation prüfen.',base_commit:'GitHub-Basiscommit konnte nicht gelesen werden.',blob:'GitHub-Dateiobjekt konnte nicht erstellt werden.',tree:'GitHub-Dateibaum konnte nicht erstellt werden.',commit:'GitHub-Commit konnte nicht erstellt werden.',update_ref:'GitHub-Branch-Aktualisierung nicht bestätigt. Nicht erneut veröffentlichen; Verlauf prüfen.'};
+ return {code,stage,status,message:(messages[stage]||'GitHub-Schreibanbindung fehlgeschlagen: '+stage)+label};
+}
 function normalizePrivateKey(value){
  if(typeof value!=='string')throw new GitHubAppError('private_key');
  // Dashboard fields can preserve real line breaks, escape them, or collapse whitespace.
@@ -56,8 +66,9 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
  }
  async function access(){
   if(token&&expires>Date.now()+60000)return token;
-  const r=await raw('/app/installations/'+installationId+'/access_tokens','POST',appJwt(appId,privateKey),{repositories:[repo],permissions:{contents:allowWrites?'write':'read',actions:'read'}},'installation_token');
-  if(typeof r.token!=='string'||!Number.isFinite(Date.parse(r.expires_at)))throw new GitHubAppError('installation_token');token=r.token;expires=Date.parse(r.expires_at);return token;
+  const r=await raw('/app/installations/'+installationId+'/access_tokens','POST',appJwt(appId,privateKey),{repositories:[repo],permissions:allowWrites?{contents:'write'}:{contents:'read',actions:'read'}},'installation_token');
+  if(typeof r.token!=='string'||!Number.isFinite(Date.parse(r.expires_at)))throw new GitHubAppError('installation_token');
+  if(allowWrites&&r.permissions?.contents!=='write')throw new GitHubAppError('write_permission');token=r.token;expires=Date.parse(r.expires_at);return token;
  }
  async function call(path,method='GET',body,stage='repository'){
   if(method!=='GET'&&!allowWrites)throw Error('Repository writes disabled');
@@ -92,23 +103,25 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   }
   return plan.map(p=>({path:p.path,operation:p.operation}));
  }
+ // Does not create files, commits, or repository refs. The short-lived token stays server-side.
+ async function checkWriteAccess(){if(!allowWrites)throw new GitHubAppError('write_permission');await access();return true;}
  async function commit(plan,expectedHead,message){
   if(!allowWrites)throw Error('Repository writes disabled');
   await prepare(plan,expectedHead);
-  const old=await call('/git/commits/'+expectedHead);
-  if(!sha(old.tree?.sha))throw Error('Invalid base tree');
+  const old=await call('/git/commits/'+expectedHead,'GET',undefined,'base_commit');
+  if(!sha(old.tree?.sha))throw new GitHubAppError('base_commit');
   const tree=[];
   for(const p of plan){
    if(p.operation==='delete'){tree.push({path:p.path,mode:'100644',type:'blob',sha:null});continue;}
-   const b=await call('/git/blobs','POST',{content:Buffer.from(p.content).toString('base64'),encoding:'base64'});
-   if(!sha(b.sha))throw Error('Invalid blob response');
+   const b=await call('/git/blobs','POST',{content:Buffer.from(p.content).toString('base64'),encoding:'base64'},'blob');
+   if(!sha(b.sha))throw new GitHubAppError('blob');
    tree.push({path:p.path,mode:'100644',type:'blob',sha:b.sha});
   }
-  const t=await call('/git/trees','POST',{base_tree:old.tree.sha,tree});if(!sha(t.sha))throw Error('Invalid tree response');
-  const c=await call('/git/commits','POST',{message:String(message).slice(0,200),tree:t.sha,parents:[expectedHead]});if(!sha(c.sha))throw Error('Invalid commit response');
+  const t=await call('/git/trees','POST',{base_tree:old.tree.sha,tree},'tree');if(!sha(t.sha))throw new GitHubAppError('tree');
+  const c=await call('/git/commits','POST',{message:String(message).slice(0,200),tree:t.sha,parents:[expectedHead]},'commit');if(!sha(c.sha))throw new GitHubAppError('commit');
   if(await head()!==expectedHead)return {state:'conflict',candidateCommit:c.sha};
-  try{const r=await call('/git/refs/heads/main','PATCH',{sha:c.sha,force:false});if(r.object?.sha!==c.sha)return {state:'uncertain',candidateCommit:c.sha};return {state:'committed',candidateCommit:c.sha};}
-  catch{return {state:'uncertain',candidateCommit:c.sha};} // Never retry blindly; reconcile head/ancestor/workflow.
+  try{const r=await call('/git/refs/heads/main','PATCH',{sha:c.sha,force:false},'update_ref');if(r.object?.sha!==c.sha)return {state:'uncertain',candidateCommit:c.sha,errorCode:'github_update_ref'};return {state:'committed',candidateCommit:c.sha};}
+  catch(e){return {state:'uncertain',candidateCommit:c.sha,errorCode:writeFailure(e).code};} // Never retry blindly; reconcile head/ancestor/workflow.
  }
  // Fixed read-only diagnostics. These paths are never added to the write allowlist.
  const workflowNames=['assistant-import.yml','scraper.yml','screenshot-import.yml','ranglisten-screenshot-import.yml','ewige-rangliste-import.yml','deploy-pages.yml'];
@@ -124,5 +137,5 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   const date=entries?.[0]?.commit?.committer?.date;
   return typeof date==='string'&&Number.isFinite(Date.parse(date))?date:null;
  }
- return {head,read,listCollection,prepare,commit,workflowRuns,lastDataChange};
+ return {head,read,listCollection,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
 }
