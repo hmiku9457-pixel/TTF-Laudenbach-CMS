@@ -1,5 +1,5 @@
 # Entwicklungsplan
-Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktionen und Tests.
+Status: Fortschritt anhand nachweisbarer Funktionen und Tests; Paket A und B.1–B.4 abgenommen. Historische Zwischenstände bleiben zur Nachvollziehbarkeit erhalten.
 ## Phase 0
 - [x] 0A–0D Konzept, Entscheidungen, Repository, Zugriff
 - [x] 0E Dokumentation
@@ -10,7 +10,7 @@ Status: vorbereitet / nicht abgenommen, Fortschritt anhand nachweisbarer Funktio
 ## Phase 1
 - [x] 1A React/Vite, Pages, CI, Versionsanzeige (Build/Deployment)
 - [ ] 1B DB, Storage, Migrationen (Projekt erforderlich)
-- [ ] 1C Auth, Konten, Passwortwechsel
+- [x] 1C Auth, Konten, Passwortwechsel (E-Mail/Passwort)
 - [ ] 1D Benutzer, Rollen, RLS
 - [ ] 1E GitHub App, Lese-/Schreib-API
 - [ ] 1F Veröffentlichungsaufträge, Konflikte, Workflow-Status
@@ -103,3 +103,15 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Nach manuellem Neuladen ist die Sperrung gespeichert. Produktive Datenbankprüfung: ein gesperrtes Profil, null Berechtigungen und null gültige CMS-Sitzungen für gesperrte Profile. Keine Änderung der Auth-Konten durch diesen Hotfix.
 - Bei HTTP 409 wird jetzt automatisch die aktuelle Verwaltungsrevision geladen und der Konflikt sichtbar erklärt. Keine automatische Wiederholung potenziell veralteter Änderungen; Administrator prüft die aktualisierten Angaben und bestätigt erneut.
 - Fünf isolierte Chromium-Auth-Tests (inkl. Sperrung und Konflikt/erneuter Speicherung), Build und bisherige automatisierte Tests lokal erfolgreich.
+
+## 19.12.2026 – Paket B, Schritt B.5 (entfällt)
+- B.4 vom Administrator vollständig bestätigt, inklusive Kontosperrung. Konflikt-Hotfix und zugehörige CI- sowie Pages-Workflows erfolgreich.
+- Entscheidung: keine GitHub-Anmeldeoption, da Vereinsmitglieder in der Regel kein GitHub-Konto besitzen. Login ausschließlich über E-Mail und Passwort, Kontoanlage und Reset ausschließlich administrativ. Öffentliche und anonyme Registrierung bleiben deaktiviert. GitHub OAuth ist nicht konfiguriert; Schaltfläche und Anmeldeaufruf aus CMS entfernt.
+- Die separate serverseitige GitHub App für Zugriff auf Webseiteninhalte und Veröffentlichung bleibt Teil von Paket C. Kein GitHub-Konto zum Bedienen des CMS erforderlich.
+
+## 19.12.2026 – Paket B, Schritt B.6
+- Live-Konfiguration bestätigt: E-Mail ist einziger aktivierter Auth-Anbieter, öffentliche Registrierung deaktiviert.
+- Live-Datenbankprüfung: ein aktiver geschützter Administrator, ein deaktiviertes Testkonto, keine Berechtigungen oder gültigen CMS-Sitzungen für gesperrte Profile. Keine öffentlichen CMS-Tabellen ohne RLS, keine direkten CMS-RPC-Grants an anon/authenticated, keine öffentlichen Storage-Buckets. Produktive Schreiboperationen bleiben deaktiviert.
+- Security Advisor: unveränderte INFO-Hinweise für bewusst fehlende Client-RLS-Policies und WARN für deaktivierte Erkennung kompromittierter Passwörter (Free-Tarif). Keine Ausweitung von Rechten.
+- Build, Unit-/Parser-/Vertragstests sowie zehn lokale Chromium-Tests erfolgreich, einschließlich E-Mail-only-Anmeldung. Änderungen an Auth-Anbietern oder Auth-Konten nicht erforderlich. Fachliche Paket-B-Abnahme durch Administrator bestätigt; abschließendes Deployment der E-Mail-only-Oberfläche über CI.
+- Nächster Schritt: Paket C, separate serverseitige GitHub App zunächst für Lesezugriff. Veröffentlichung erst nach Test und ausdrücklicher Freigabe.

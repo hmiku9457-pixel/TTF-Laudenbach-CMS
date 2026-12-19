@@ -135,3 +135,14 @@ test('stale admin revision refreshes profile and lets admin confirm deactivation
  await expect(page.getByText('Änderung gespeichert.')).toBeVisible();
  expect(sent).toEqual([1,3]);
 });
+
+test('CMS sign-in requires only email and password without GitHub or public signup',async({page})=>{
+ await mockAuth(page,{mustChange:false});
+ await page.goto('/');
+ await expect(page.getByLabel('E-Mail',{exact:true})).toBeVisible();
+ await expect(page.getByLabel('Passwort',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/GitHub anmelden|Registrieren/})).toHaveCount(0);
+ await login(page);
+ await expect(page.getByText('Angemeldet als Testkonto.')).toBeVisible();
+});
