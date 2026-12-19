@@ -168,3 +168,6 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 
 ### Stabilisierung 2 – Spielplan-OCR
 - Beim Erkennen werden unveränderte, eindeutig zugeordnete Termine in der Korrekturliste ausgeblendet; Hinweise auf die Zahl ausgeblendeter Partien und keine Terminänderungen. Unvollständige, mehrdeutige oder geänderte Einträge bleiben prüfbar; manuell zum Bearbeiten ausgewählte Zeilen bleiben während der Bearbeitung sichtbar. Keine Änderung an Ergebnis- oder Tabellen-OCR oder Veröffentlichungslogik.
+
+### Stabilisierung 2 – Ergebnis-OCR
+- Bereits in der aktuellen Ergebnisansicht (einschließlich eigener Entwürfe) enthaltene, identisch erkannte Endstände werden in der OCR-Korrekturliste ausgeblendet. Neue, abweichende oder unvollständige Ergebnisse bleiben zur Prüfung sichtbar; bestehende manuelle Korrekturmöglichkeit bleibt erhalten.

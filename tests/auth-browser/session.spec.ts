@@ -345,3 +345,24 @@ test('ranking displays full preview and stages a report from an own score draft'
  await preview.getByRole('textbox',{name:'Rangliste durchsuchen'}).fill('Anna');
  await expect(preview.locator('tbody tr')).toHaveCount(1);
 });
+
+test('result OCR hides identical confirmed scores but shows new, different and incomplete scores',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['results.read','results.update']});
+ const row={datum:'Sa., 12.12.2026',heim:'TTF Laudenbach',gast:'TSV Gleich',ergebnis:'9:2',status:'gespielt',uhrzeit:'18:30',spielort:'1'};
+ const rows=[row,{...row,gast:'TSV Neu',ergebnis:null,status:'geplant'},{...row,gast:'TSV Korrektur',ergebnis:'9:4'},{...row,gast:'TSV Luecke',ergebnis:null,status:'geplant'}];
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?rows:[]}]));
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
+ await page.goto('/');await login(page);await sidebar(page,'Ergebnisse').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();await page.getByRole('button',{name:/Screenshot-Import/}).click();
+ await page.getByLabel('OCR-Text').fill('Sa. 12.12.2026 18:30 1 TTF Laudenbach TSV Gleich 9:2');
+ await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
+ await expect(page.getByText('Keine neuen oder abweichenden Ergebnisse erkannt.',{exact:true})).toBeVisible();
+ await expect(page.locator('.import-game')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Geprüfte Werte in Entwurf übernehmen'})).toBeDisabled();
+ await page.getByLabel('OCR-Text').fill(['Sa. 12.12.2026 18:30 1 TTF Laudenbach TSV Gleich 9:2','Sa. 12.12.2026 18:30 1 TTF Laudenbach TSV Neu 9:5','Sa. 12.12.2026 18:30 1 TTF Laudenbach TSV Korrektur 9:6','Sa. 12.12.2026 18:30 1 TTF Laudenbach TSV Luecke 9:'].join('\n'));
+ await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
+ await expect(page.locator('.import-game')).toHaveCount(3);
+ await expect(page.getByText('1 unverändertes Ergebnis ausgeblendet.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Neues Ergebnis',{exact:true})).toBeVisible();
+ await expect(page.getByText('Korrektur',{exact:true})).toBeVisible();
+ await expect(page.getByText('Prüfung erforderlich',{exact:true})).toBeVisible();
+});
