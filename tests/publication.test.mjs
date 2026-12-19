@@ -7,7 +7,8 @@ const a='a'.repeat(40),b='b'.repeat(40);
 test('own and foreign publish require different rights',()=>{
  const d={module:'news',owner_id:'one'};
  const rights=new Set(['news.read','news.publish']);
- assert.equal(selectionAllowed(d,'one',rights),true);assert.equal(selectionAllowed(d,'two',rights),false);
+ assert.equal(selectionAllowed(d,'one',rights),false);assert.equal(selectionAllowed(d,'two',rights),false);
+ rights.add('news.publish_self');assert.equal(selectionAllowed(d,'one',rights),true);
  rights.add('news.publish_others');assert.equal(selectionAllowed(d,'two',rights),true);rights.delete('news.publish');assert.equal(selectionAllowed(d,'two',rights),false);
 });
 test('JES can have one youth and one adult team; order stays independent',()=>{
@@ -81,4 +82,14 @@ test('schedule derby is updated in both files even when both rankings carry a mi
  const plan=await planSport(git,a,[{id:'x',module:'schedules',operation:'update',base_revision:a,content:{changes}}]);
  assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren2')).content)[0].datum,'Sa., 23.01.2027');
  assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren3')).content)[0].uhrzeit,'19:45');
+});
+
+test('operational status respects module rights and never invents missing workflow or file timestamps',async()=>{
+ const {operationsStatus}=await import('../supabase/functions/_shared/operations.mjs');
+ const requested=[];
+ const git={head:async()=>a,workflowRuns:async id=>{requested.push(id);if(id==='scraper.yml')throw Error('unavailable');return []},lastDataChange:async path=>path.includes('Herren4')?null:'2026-12-19T10:00:00Z'};
+ const status=await operationsStatus(git,new Set(['results.read']));
+ assert.equal(status.dataUpdates.length,1);assert.equal(status.dataUpdates[0].changedAt,null);
+ assert.equal(status.imports.find(i=>i.id==='scraper.yml').available,false);
+ assert.equal(status.website,null);assert.ok(!requested.includes('ranglisten-screenshot-import.yml'));
 });

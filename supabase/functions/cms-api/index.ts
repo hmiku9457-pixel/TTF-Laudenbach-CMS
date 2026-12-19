@@ -1,4 +1,4 @@
-// Draft Edge Function; no GitHub credentials or publication endpoints.
+// Authenticated CMS API. GitHub credentials remain server-side.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
@@ -6,6 +6,7 @@ import {readSport,sportFields} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
 import {cachedGit,inspectDraft,duplicateTargets,failureStatus} from '../_shared/draft-review.mjs';
 import {readRepoRanking,readSourceLinks,draftResultOverlay} from '../_shared/ranking-data.mjs';
+import {operationsStatus} from '../_shared/operations.mjs';
 import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
@@ -33,7 +34,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -134,6 +135,25 @@ Deno.serve(async (req)=>{
  return json(data);
  }
 
+ if(route==='audit'||route==='operations'){
+  const {data:perms,error:pe}=await client.rpc('cms_permissions',{p_user:uid});
+  if(pe)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+  const rights=new Set<string>((perms||[]).map((p:{code:string})=>p.code));
+  if(route==='audit'){
+   if(!rights.has('audit.read'))return json({error:'Keine Berechtigung'},403);
+   const params=new URL(req.url).searchParams,before=params.get('before'),group=params.get('group')||'all';
+   if((before!==null&&(!/^\d+$/.test(before)||!Number.isSafeInteger(Number(before))))||!['all','draft','publication','administration','import'].includes(group))return json({error:'Ungültiger Filter'},400);
+   const {data,error}=await client.rpc('cms_audit_page',{p_user:uid,p_before:before===null?null:Number(before),p_group:group});
+   if(error)return json({error:error.code==='42501'?'Keine Berechtigung':'Aktivitäten konnten nicht geladen werden'},error.code==='42501'?403:500);
+   const items=(data||[]).slice(0,50);return json({items,next:(data||[]).length>50?items.at(-1)?.id:null});
+  }
+  const visible=['results','tables','schedules','ranking','teams'].some(m=>rights.has(m+'.read'))||rights.has('audit.read')||rights.has('publications.read');
+  if(!visible)return json({imports:[],dataUpdates:[],website:null});
+  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
+  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
+  try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey});return json(await operationsStatus(git,rights));}
+  catch{return json({error:'Betriebsstatus nicht verfügbar'},502);}
+ }
  if(route==='draft-checks'||route==='draft-ready'){
   let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
   const requested=route==='draft-ready'?[{id:b.id,version:b.expectedVersion}]:b.items;
@@ -166,12 +186,20 @@ Deno.serve(async (req)=>{
  if(se)return json({error:'Publikationskonfiguration nicht verfügbar'},500);
  const enabled=setting.value===true;
  if(route==='publications'){
+   // Only an exact matching production build marker proves deployment.
+   let live=null;try{const r=await fetch('https://www.ttf-laudenbach.de/cms-stand.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(r.ok){const m=await r.json();if(m.mode==='production'&&/^[a-f0-9]{40}$/.test(m.commit))live={commit:m.commit,mode:m.mode};}}catch{/* Unknown live status is not a successful publication. */}
+   if(live){const {error}=await client.rpc('cms_mark_publication_live',{p_commit:live.commit});if(error)return json({error:'Live-Status konnte nicht gespeichert werden'},500);}
    let q=client.from('publication_jobs').select('id,actor_id,state,base_revision,commit_sha,error_code,created_at,updated_at').order('created_at',{ascending:false}).limit(100);
    if(!rights.has('publications.read'))q=q.eq('actor_id',uid);
    const {data,error}=await q;if(error)return json({error:'Verlauf konnte nicht geladen werden'},500);
-   // Only exact matching production build marker proves the commit is deployed.
-   let live=null;try{const r=await fetch('https://www.ttf-laudenbach.de/cms-stand.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(r.ok){const m=await r.json();if(m.mode==='production'&&/^[a-f0-9]{40}$/.test(m.commit))live=m;}}catch{/* Unknown live status is not a successful publication. */}
-   return json({enabled,live,jobs:(data||[]).map((j:any)=>({...j,liveVerified:!!live&&j.state==='committed'&&j.commit_sha===live.commit}))});
+   let last=client.from('publication_jobs').select('id,commit_sha,updated_at').eq('state','published').order('updated_at',{ascending:false}).limit(1);
+   if(!rights.has('publications.read'))last=last.eq('actor_id',uid);
+   const {data:lastPublished,error:lastError}=await last;if(lastError)return json({error:'Verlauf konnte nicht geladen werden'},500);
+   let runs:any[]=[];
+   if((data||[]).some((j:any)=>j.state==='committed')){
+    try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')!,installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')!,privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')!});await git.head();runs=(await Promise.all(['deploy-pages.yml','ranglisten-screenshot-import.yml'].map(n=>git.workflowRuns(n,30).catch(()=>[])))).flat();}catch{/* Deployment status remains unknown. */}
+   }
+   return json({enabled,live,lastPublished:lastPublished?.[0]||null,jobs:(data||[]).map((j:any)=>{const run=runs.find(r=>r.head===j.commit_sha);return {...j,liveVerified:j.state==='published',deploymentStatus:run?.conclusion||run?.status||null,deploymentRunId:run?.id||null};})});
  }
  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
  if(!Array.isArray(b.items)||b.items.length<1||b.items.length>20||b.items.some((x:any)=>!isUuid(x.id)||!Number.isSafeInteger(x.version)||x.version<1)||new Set(b.items.map((x:any)=>x.id)).size!==b.items.length)return json({error:'Ungültige Entwurfsauswahl'},400);
@@ -275,7 +303,8 @@ Deno.serve(async (req)=>{
  if(route==='drafts'){
  if(typeof b.module!=='string'||typeof b.objectKey!=='string'||typeof b.operation!=='string'||(b.baseRevision!=null&&typeof b.baseRevision!=='string')||!b.content||typeof b.content!=='object'||Array.isArray(b.content))return json({error:'Ungültiger Entwurf'},400);
  if(b.module==='teams'&&b.content.roster!==undefined&&rosterErrors(b.content.roster).length)return json({error:'Ungültige Mannschaftsmeldung: '+rosterErrors(b.content.roster).join(' ')},400);
- result=await client.rpc('cms_save_draft',{p_user:uid,p_module:b.module,p_key:b.objectKey,p_content:b.content,p_operation:b.operation,p_base:b.baseRevision??null,p_version:b.expectedVersion});
+ if(b.importSource!==undefined&&b.importSource!=='screenshot-text')return json({error:'Ungültige Importquelle'},400);
+ result=await client.rpc(b.importSource==='screenshot-text'?'cms_save_import_draft':'cms_save_draft',{p_user:uid,p_module:b.module,p_key:b.objectKey,p_content:b.content,p_operation:b.operation,p_base:b.baseRevision??null,p_version:b.expectedVersion});
  }else{
  if(typeof b.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Ungültige ID'},400);
  result=await client.rpc('cms_discard_draft',{p_user:uid,p_id:b.id,p_version:b.expectedVersion});}

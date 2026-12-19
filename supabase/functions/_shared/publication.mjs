@@ -3,7 +3,7 @@ import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
 import {rosterExports} from './roster.mjs';
 import {resolveTarget,decodeContent,makeDryRunPlan,encodeContent} from './content-contract.mjs';
-export const selectionAllowed=(d,uid,rights)=>rights.has(d.module+'.read')&&rights.has(d.module+'.publish')&&(d.owner_id===uid||rights.has(d.module+'.publish_others'));
+export const selectionAllowed=(d,uid,rights)=>rights.has(d.module+'.read')&&rights.has(d.module+'.publish')&&(d.owner_id===uid?rights.has(d.module+'.publish_self'):rights.has(d.module+'.publish_others'));
 export async function readLiveRanking(head,strict=true){
  const base='https://www.ttf-laudenbach.de/';
  const get=async path=>{const r=await fetch(base+path,{signal:AbortSignal.timeout(10000),cache:'no-store',redirect:'error'});if(!r.ok)throw Error('Live-Stand nicht verfügbar.');return r.json();};

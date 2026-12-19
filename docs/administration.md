@@ -1,0 +1,22 @@
+# Administrations- und Betriebsleitfaden – v0.4.0
+## Betrieb und Rechte
+- Benutzer und Rollen ausschließlich über die geschützte Administratorrolle verwalten. Konto, bestätigte E-Mail und Rollen prüfen. Temporäre Passwörter nur über einen separaten sicheren Kanal mitteilen; niemals protokollieren.
+- Rechte sind additiv über alle Rollen eines Benutzers. Für Veröffentlichungen sind Lesen plus Veröffentlichen plus entweder **Eigene freigeben** (`publish_self`) oder **Fremde freigeben** (`publish_others`) erforderlich. Ohne Selbstfreigaberecht entscheidet ein anderer berechtigter Benutzer. Neue Selbstfreigaberechte wurden initial nur der geschützten Adminrolle zugeordnet. Rollen bewusst überprüfen, insbesondere bei Kombinationen.
+- `audit.read` schaltet das Aktivitätenprotokoll frei; `publications.read` liefert globalen Veröffentlichungsverlauf, sonst ist der eigene Verlauf sichtbar. Audit zeigt Metadaten statt Inhalts-Snapshots, und protokolliert geprüfte Importe beim erfolgreichen Speichern. Import-Workflow-Verlauf kommt direkt aus GitHub Actions (zuletzt 10 Läufe pro Quelle), nicht aus einer erfundenen lokalen Historie.
+## Status und Fehler
+- Dashboard: Freigabebereitschaft ist kein Ersatz für aktuelle Inhaltsprüfung. Veröffentlichungsfehler/-konflikte im letzten sichtbaren Verlauf (100 Jobs). Datenzeitpunkte sind letzte GitHub-Commits der berechtigten Quelldateien, keine Garantie fachlicher Aktualität.
+- Stillgelegte ChatGPT-/Scraper-Altimporte nicht reaktivieren. Screenshot-/Ranglisten-Workflows nur bei den vorgesehenen Importdateien oder kontrolliert manuell. Status „nicht verfügbar“ bedeutet fehlende Überprüfbarkeit.
+- Nach dem Commit erst den Live-Stand bestätigen: Das CMS beobachtet `https://www.ttf-laudenbach.de/cms-stand.json`; nur der exakte veröffentlichte Commit wird dauerhaft als bestätigt protokolliert. Ein späterer abgeleiteter Commit (z.B. Ranglistenworkflow) kann eine gesonderte manuelle Website-Prüfung erfordern.
+- Bei `committing` oder `uncertain` keine zweite Veröffentlichung auslösen. GitHub-Commit, Branch-Head und Actions prüfen; bei unklarer Lage Schreibsperre beibehalten, Status erst nach belegtem Abgleich administrativ klären. Kein automatischer Retry oder Rollback in v0.4.0.
+## Infrastruktur
+- Supabase Frankfurt: Auth, private Entwürfe, Audit, Veröffentlichungssnapshots. Nur Edge Function mit aktuell validiertem JWT, Session und Datenbankrechten greift auf CMS-Tabellen/RPCs zu. Direkte Browserrollen sind gesperrt; RLS ohne Client-Policies ist beabsichtigt.
+- GitHub App nur auf Vereinswebsite, Contents Read/Write und Actions Read; private Schlüssel in Supabase Secrets. CMS-GitHub-Pages-Build verwendet ausschließlich öffentliche Supabase-URL/Publishable Key.
+- CMS-Adresse `cms.ttf-laudenbach.de`, CNAME auf `hmiku9457-pixel.github.io`, GitHub Actions als Pages-Quelle. Enforce HTTPS aktivieren, sobald Zertifikat bereit. HTTPS und Login am neuen Origin prüfen; bestehende Sitzungen anderer Origins werden nicht übernommen. CORS für beide bekannten HTTPS-Origins eingerichtet.
+- Wiederherstellung und automatische Backups im CMS sind Future Improvement; Website-Inhalte sind Git-versioniert, Datenbank-Entwürfe/Audit separat sichern. Vor weitergehenden Datenbankänderungen Backup/Export gemäß verfügbarer Supabase-Funktionen prüfen.
+## Kontrollierte erste Veröffentlichung
+1. CMS v0.4.0 und HTTPS prüfen. Mit einem normalen Redaktionstestkonto und einer getrennten Freigaberolle ein tatsächlich benötigtes Ergebnis (kein Testinhalt auf der echten Website) auswählen.
+2. Entwurf speichern, Freigabe bereitstellen, fremde Freigabe und gesperrte Selbstfreigabe prüfen. Vorschau ohne Live-Schreibzugriff ausführen; alte bzw. widersprüchliche Entwürfe nicht mitveröffentlichen.
+3. Erst nach gemeinsamer ausdrücklicher Freigabe den serverseitigen Einstellungsschalter `production_writes_enabled` für den kontrollierten Test aktivieren. Vorherigen Stand dokumentieren.
+4. Einmal veröffentlichen, Actions und Live-Website einschließlich korrekter Sportdaten prüfen. Audit und Verlauf abgleichen. Erst dann Sammelveröffentlichung mit echten, passenden Änderungen testen.
+5. Bei Fehler/Unsicherheit sofort Sperre wieder aktivieren, nicht blind wiederholen. Dauerhafte Freigabe erst nach fachlicher Abnahme.
+6. Alt-CMS/öffentliche Redaktionsansichten erst nach Paket D und Übergabe abschalten. Keine Änderungen an der öffentlichen Website bzw. vorhandenen Entwürfen durch das CMS-Deployment selbst.

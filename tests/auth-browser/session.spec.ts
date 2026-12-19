@@ -448,3 +448,27 @@ test('roster import conflict identifies player and permits explicit JES resoluti
  await expect(conflict).toHaveCount(0);await expect(page.locator('.team-card').filter({hasText:'Test Spieler (JES)'})).toHaveCount(2);
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
 });
+
+test('audit is role-gated, displays metadata and filters imports without page overflow on mobile',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['audit.read','results.read','publications.read']});
+ await page.setViewportSize({width:390,height:844});
+ const event={id:52,created_at:'2026-12-19T10:00:00Z',actor_name:'Testkonto',action:'publication.published',module:null,object_label:null,metadata:{commit:'a'.repeat(40)},objects:[{module:'results',objectKey:'results:batch',version:2,author:'Redakteur'}]};
+ const imported={...event,id:51,action:'import.reviewed',module:'results',object_label:'results:batch',metadata:{source:'screenshot-text'},objects:[]};
+ await page.route(origin+'/functions/v1/cms-api/audit?*',r=>r.fulfill({headers:cors,json:{items:new URL(r.request().url()).searchParams.get('group')==='import'?[imported]:[event],next:null}}));
+ await page.route(origin+'/functions/v1/cms-api/operations',r=>r.fulfill({headers:cors,json:{checkedAt:'2026-12-19T10:00:00Z',dataUpdates:[{label:'Spielplan und Ergebnisse',changedAt:'2026-12-19T09:00:00Z',available:true}],imports:[{id:'scraper.yml',label:'Legacy-Scraper',mode:'Stillgelegt laut Projektkonzept',available:true,runs:[]}],website:null}}));
+ await page.goto('/');await login(page);await expect(page.getByRole('heading',{name:'Betriebsstatus'})).toBeVisible();
+ await expect(page.getByText('Legacy-Scraper', {exact:true})).toBeVisible();
+ await sidebar(page,'Aktivitätenprotokoll').click();
+ await expect(page.getByText('Autor: Redakteur',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Importe',exact:true}).click();
+ await expect(page.getByText('Geprüfter Screenshot-/Textimport gespeichert')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Importverlauf (GitHub Actions)'})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+
+test('user without audit.read does not see the audit navigation',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['news.read','news.update']});
+ await page.goto('/');await login(page);
+ await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();
+ await expect(sidebar(page,'Aktivitätenprotokoll')).toHaveCount(0);
+});

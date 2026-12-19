@@ -110,5 +110,19 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   try{const r=await call('/git/refs/heads/main','PATCH',{sha:c.sha,force:false});if(r.object?.sha!==c.sha)return {state:'uncertain',candidateCommit:c.sha};return {state:'committed',candidateCommit:c.sha};}
   catch{return {state:'uncertain',candidateCommit:c.sha};} // Never retry blindly; reconcile head/ancestor/workflow.
  }
- return {head,read,listCollection,prepare,commit};
+ // Fixed read-only diagnostics. These paths are never added to the write allowlist.
+ const workflowNames=['assistant-import.yml','scraper.yml','screenshot-import.yml','ranglisten-screenshot-import.yml','ewige-rangliste-import.yml','deploy-pages.yml'];
+ async function workflowRuns(name,limit=10){
+  if(!workflowNames.includes(name)||!Number.isInteger(limit)||limit<1||limit>30)throw Error('Invalid workflow');
+  const r=await call('/actions/workflows/'+name+'/runs?per_page='+limit,'GET',undefined,'workflow');
+  if(!Array.isArray(r.workflow_runs))throw Error('Invalid workflow response');
+  return r.workflow_runs.map(x=>({id:x.id,status:x.status,conclusion:x.conclusion,event:x.event,createdAt:x.created_at,updatedAt:x.updated_at,head:sha(x.head_sha)?x.head_sha:null}));
+ }
+ async function lastDataChange(path,ref){
+  if(!sha(ref)||!(/^assets\/data\/(?:spiele|tabelle)(?:Herren[1-5]|Jugend[12])\.json$/.test(path)||['content/ewige-rangliste','content/site/teams.json','assets/data/spielerHerren.json','assets/data/spielerJugend19.json'].includes(path)))throw Error('Invalid status path');
+  const entries=await call('/commits?sha='+ref+'&path='+encodeURIComponent(path)+'&per_page=1','GET',undefined,'history');
+  const date=entries?.[0]?.commit?.committer?.date;
+  return typeof date==='string'&&Number.isFinite(Date.parse(date))?date:null;
+ }
+ return {head,read,listCollection,prepare,commit,workflowRuns,lastDataChange};
 }
