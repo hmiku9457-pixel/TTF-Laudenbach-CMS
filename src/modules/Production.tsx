@@ -8,6 +8,7 @@ import {Workspace,WorkspaceList} from '../components/Workspace';
 import {CompactEditor} from '../components/CompactEditors';
 import {ProductionSports,ProductionRanking,ProductionLinks} from './ProductionSports';
 import {DraftReview,type ReviewDraft} from '../components/DraftReview';
+import {DraftReadiness} from '../components/DraftReadiness';
 import {TeamEditor} from '../components/TeamEditor';
 import {rosterErrors} from '../../supabase/functions/_shared/roster.mjs';
 type Draft=ReviewDraft;
@@ -111,7 +112,7 @@ function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraf
        <button disabled={locked||!dirty||(module==='teams'&&errors.length>0)} onClick={()=>save(operation)}>Entwurf speichern</button>
        {isCollection&&!foreignDraft&&source.exists&&has('delete')&&<button disabled={busy||conflict||draft?.operation==='delete'} onClick={()=>{if(window.confirm('Löschung nur als privaten Entwurf vormerken?'))save('delete');}}>Löschung vormerken</button>}
        {draft&&canDiscard&&<button disabled={busy} onClick={discardDraft}>Entwurf verwerfen</button>}
-       {draft&&has('publish')&&<p>Freigabe über die Entwurfsübersicht.</p>}
+       <DraftReadiness draft={draft} uid={me.profile.id} permissions={me.permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
      </div>
      <p role="status">{message}</p>
    </>:record&&!error?<p>Inhalte werden geladen …</p>:null}

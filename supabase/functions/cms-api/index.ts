@@ -5,7 +5,7 @@ import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 import {readSport,sportFields} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
 import {cachedGit,inspectDraft,duplicateTargets,failureStatus} from '../_shared/draft-review.mjs';
-import {readRepoRanking,readSourceLinks} from '../_shared/ranking-data.mjs';
+import {readRepoRanking,readSourceLinks,draftResultOverlay} from '../_shared/ranking-data.mjs';
 import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
@@ -217,7 +217,15 @@ Deno.serve(async (req)=>{
  const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
  if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
  try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey});const head=await git.head();
- if(module==='ranking'){return json({head,ranking:await readRepoRanking(git,head)});}
+ if(module==='ranking'){
+  const ranking=await readRepoRanking(git,head);
+  let resultDraft;
+  if((perms||[]).some((p:{code:string})=>p.code==='results.read')){
+   const {data:visible,error}=await client.rpc('cms_list_drafts',{p_user:uid});
+   if(!error)resultDraft=(visible||[]).find((d:any)=>d.owner_id===uid&&d.module==='results'&&d.object_key==='results:batch');
+  }
+  return json({head,ranking,resultOverlay:draftResultOverlay(ranking,head,resultDraft)});
+ }
  return json(await readSport(git,head,module));}catch{return json({error:'Sportdaten konnten nicht geladen werden'},502);}
  }
  if(route==='content'||route==='collection'){

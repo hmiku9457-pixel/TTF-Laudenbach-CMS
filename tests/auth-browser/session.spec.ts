@@ -187,6 +187,7 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  await mockAuth(page,{mustChange:false,newsEditor:true});
  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
  let saved:any=null,postCount=0;
+ await page.route(origin+'/functions/v1/cms-api/draft-ready',async r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});const req=r.request().postDataJSON();expect(req.expectedVersion).toBe(saved.version);saved={...saved,ready_for_publication:req.ready,version:saved.version+1};return r.fulfill({headers:cors,json:{draft:saved}});});
  const source={title:'Beispiel-News',summary:'Ein Testtext'};
  await page.route(origin+'/functions/v1/cms-api/collection?*',async route=>{
    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
@@ -225,6 +226,7 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  await expect(titleInput).toHaveValue('Privater Entwurf');await expect(titleInput).toBeDisabled();await expect(save).toBeDisabled();
  await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toHaveCount(0);
  expect(postCount).toBe(1);
+ await page.getByRole('button',{name:'Zur Freigabe bereitstellen',exact:true}).click();await expect(page.getByRole('button',{name:'Freigabe zurückziehen',exact:true})).toBeVisible();expect(saved.ready_for_publication).toBe(true);
 });
 
 const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
@@ -294,4 +296,34 @@ test('password reset result appears beside the selected account action and does 
  await expect(page.locator('.workspace-detail .password-notice').getByLabel('Temporäres Passwort')).toHaveValue('Synthetic-reset-only!');
  await page.getByRole('button',{name:'Schließen',exact:true}).click();await expect(page.getByLabel('Temporäres Passwort')).toHaveCount(0);
  await page.getByRole('button',{name:'Rollen',exact:true}).click();await expect(page.locator('.workspace-list')).toContainText('Leser');await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Leser');
+});
+
+test('schedule OCR text correction shows original screenshot and marks changed team',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['schedules.read','schedules.update']});
+ const row={datum:'Sa., 16.01.2027',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row]:[]}]));
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
+ await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();await page.getByRole('button',{name:/Screenshot-Import/}).click();
+ await page.locator('input[type=file]').setInputFiles({name:'original.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ywAAAAASUVORK5CYII=','base64')});
+ await expect(page.getByRole('img',{name:'Screenshot original.png',exact:true})).toBeVisible();
+ await page.getByLabel('OCR-Text').fill('Sa. 23.01.2027 19:45 2 TTF Laudenbach TSV Beispiel');await page.getByRole('button',{name:'Daten erkennen und zuordnen'}).click();
+ await expect(page.getByText('Terminänderung',{exact:true})).toBeVisible();
+ await page.getByLabel('Alle ausgewählten Werte und Zuordnungen anhand des Originals geprüft.').check();
+ await page.getByRole('button',{name:'Geprüfte Werte in Entwurf übernehmen'}).click();
+ await expect(page.locator('.workspace-item').filter({hasText:'Herren 1'})).toContainText('Ungespeichert');
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+});
+
+test('ranking displays full preview and stages a report from an own score draft',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['ranking.read','ranking.update','results.read']});
+ const players=['Anna Beispiel','Bert Beispiel','Clara Beispiel'];
+ const fixture={key:'fixture-one',datum:'2026-12-12',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,status:'ergebnis-fehlt',teams:[1],editable:false,revision:null,previousPlayers:[]};
+ await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),ranking:{saison:'2026/27',begegnungen:[fixture],spieler:players.map(name=>({name,eligible:true})),standings:players.map((name,i)=>({name,rang:i+1,spiele:10-i}))},resultOverlay:{results:{'fixture-one':'9:4'},warning:''}}}));
+ await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
+ await expect(page.locator('.ranking-preview')).toContainText('Anna Beispiel');await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
+ await expect(page.getByText('Ergebnis aus deinem privaten Entwurf.',{exact:false})).toBeVisible();
+ for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
+ await page.getByRole('checkbox',{name:'Tatsächliche vollständige Aufstellung bestätigt'}).check();await page.getByRole('button',{name:'Bericht vormerken'}).click();
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+ await expect(page.locator('.ranking-preview')).toContainText('10 → 11');
 });

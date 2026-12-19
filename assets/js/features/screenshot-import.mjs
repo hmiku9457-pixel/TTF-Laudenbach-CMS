@@ -339,3 +339,33 @@ export function buildBatch(results){
 export function exportBatch(batch){
   return JSON.stringify({schemaVersion:1,matches:batch.matches.map(({team,datum,heim,gast,ergebnis,previousDatum})=>({team,datum,heim,gast,ergebnis,...(previousDatum?{previousDatum}:{})})),tables:batch.tables.map(({team,rows})=>({team,rows}))},null,2);
 }
+
+export function scheduleDate(value){
+ const iso=isoDate(value);if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+ const [y,m,d]=iso.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,d));
+ if(dt.toISOString().slice(0,10)!==iso)return '';
+ return ['So','Mo','Di','Mi','Do','Fr','Sa'][dt.getUTCDay()]+'.,'+' '+String(d).padStart(2,'0')+'.'+String(m).padStart(2,'0')+'.'+y;
+}
+// Recognize only known home/away pairings. Changes require explicit confirmation;
+// incomplete date/time or ambiguous pairings remain manual review items.
+export function parseSchedules(text,schedules,scope='auto'){
+ const fixtures=TEAMS.filter(t=>scope==='auto'||t===scope).flatMap(team=>(schedules[team]||[]).map(g=>({...g,team})));
+ const drafts=[],warnings=[];let date=null;
+ for(const raw of lines(text)){
+  const line=norm(raw),d=line.match(/\b(\d{4})-(\d{2})-(\d{2})\b/),de=line.match(/\b(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4}|\d{2})?(?=\s|$)/);
+  if(d)date={day:d[3],month:d[2],year:d[1]};else if(de)date={day:de[1],month:de[2],year:de[3]?(de[3].length===2?'20'+de[3]:de[3]):''};
+  const namePattern=name=>esc(norm(name)).replace(/\b[ivx]+\b/g,m=>m.replace(/i/g,'[il1]'));
+  const found=fixtures.flatMap(g=>{const m=line.match(new RegExp('(?:^| )'+namePattern(g.heim)+' (?:- |vs\\.? |: )?'+namePattern(g.gast)+'(?: |$)'));return m?[{g,m}]:[];});
+  if(!found.length){if(line.includes('ttf laudenbach')&&date)warnings.push('Nicht sicher zugeordnet: '+raw);continue;}
+  const exact=found.filter(({g})=>date&&dateMatches(isoDate(g.datum),[null,date.day,date.month,date.year]));
+  const pool=exact.length?exact:found;
+  const unique=[...new Map(pool.map(x=>[(x.g.team.startsWith('Jugend')?'J':'H')+'|'+matchKey(x.g),x])).values()];
+  if(unique.length!==1){warnings.push('Mehrdeutige Spielpaarung: '+raw);continue;}
+  const {g,m}=unique[0],prefix=line.slice(0,m.index).trim(),time=prefix.match(/\b([01]?\d|2[0-3])\s*:\s*([0-5]\d)\b/);
+  const ownDate=date&&(date.year||exact.length)?scheduleDate((date.year||isoDate(g.datum).slice(0,4))+'-'+date.month.padStart(2,'0')+'-'+date.day.padStart(2,'0')):'';
+  const after=time?prefix.slice(time.index+time[0].length).trim():'';
+  const venue=/^\d{1,2}$/.test(after)?after:g.spielort||'';
+  drafts.push({team:g.team,key:JSON.stringify([g.datum,g.heim,g.gast]),datum:ownDate,uhrzeit:time?time[1].padStart(2,'0')+':'+time[2]:'',spielort:venue,old:g,raw,note:!ownDate||!time?'Datum oder Uhrzeit ergänzen.':!exact.length?'Terminabweichung anhand des Originals prüfen.':''});
+ }
+ return {drafts,warnings};
+}

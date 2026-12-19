@@ -39,7 +39,7 @@ export async function readSport(git,head,module){
 }
 function valid(field,v){
  if(field==='ergebnis')return v===null||typeof v==='string'&&/^\d{1,2}:\d{1,2}$/.test(v)&&v.split(':').map(Number).every(n=>n<=20)&&v!=='0:0';
- if(field==='datum')return typeof v==='string'&&/^(Mo|Di|Mi|Do|Fr|Sa|So)\., \d{2}\.\d{2}\.\d{4}$/.test(v)&&(()=>{let [d,m,y]=v.slice(-10).split('.').map(Number);let date=new Date(Date.UTC(y,m-1,d));return date.getUTCDate()===d&&date.getUTCMonth()===m-1&&date.getUTCFullYear()===y;})();
+ if(field==='datum')return typeof v==='string'&&/^(Mo|Di|Mi|Do|Fr|Sa|So)\., \d{2}\.\d{2}\.\d{4}$/.test(v)&&(()=>{let [d,m,y]=v.slice(-10).split('.').map(Number);let date=new Date(Date.UTC(y,m-1,d));return date.getUTCDate()===d&&date.getUTCMonth()===m-1&&date.getUTCFullYear()===y&&v.startsWith(['So','Mo','Di','Mi','Do','Fr','Sa'][date.getUTCDay()]+'.');})();
  if(field==='uhrzeit')return typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
  if(field==='spielort')return typeof v==='string'&&v.length<=10;
  if(['spiele','punkte'].includes(field))return typeof v==='string'&&/^\d{1,4}:\d{1,4}$/.test(v);
@@ -55,7 +55,7 @@ export function sportChanges(module,base,next,team){
 }
 export async function planSport(git,head,drafts){
  const loaded=new Map(),changed=new Set(),registryChanges=[];
- async function get(path){if(!loaded.has(path)){const r=await git.read(path,head);if(!r)throw Error('Sportdatei fehlt: '+path);loaded.set(path,{...r,rows:JSON.parse(r.text)});}return loaded.get(path);}
+ async function get(path){if(!loaded.has(path)){const r=await git.read(path,head);if(!r)throw Error('Sportdatei fehlt: '+path);const rows=JSON.parse(r.text);loaded.set(path,{...r,rows,originalRows:structuredClone(rows)});}return loaded.get(path);}
  const registryPath='content/site/sport-overrides.json';
  const registrySource=await git.read(registryPath,head);
  const registry=registrySource?JSON.parse(registrySource.text):{version:1,overrides:[]};
@@ -66,13 +66,13 @@ export async function planSport(git,head,drafts){
    if(!sportTeams.includes(entry.team)||typeof entry.key!=='string'||!entry.changes||!Object.keys(entry.changes).length||Object.entries(entry.changes).some(([field,val])=>!sportFields[module].includes(field)||!valid(field,val)))throw Error('Ungültige Sportdatenänderung.');
    if(module==='tables'&&!Object.keys(entry.changes).some(f=>tableEditable.includes(f)))throw Error('Rang, Partien, Differenz und Punkte werden automatisch berechnet.');
    const targets=module==='tables'?(entry.team==='Herren2'||entry.team==='Herren3'?['Herren2','Herren3']:[entry.team]):sportTeams;
-   let found=false;const original=(await get(file(entry.team,module))).rows.find(r=>key(r,module)===entry.key);
+   let found=false;const sourceData=await get(file(entry.team,module)),originalIndex=sourceData.originalRows.findIndex(r=>key(r,module)===entry.key),original=sourceData.originalRows[originalIndex];
    if(!original)throw Error('Sportdatenzeile nicht gefunden.');
-   if(module==='schedules'&&entry.changes.datum&&entry.changes.datum!==original.datum&&original.ergebnis)throw Error('Termin einer gespielten Begegnung separat prüfen.');
+   if(module==='schedules'&&entry.changes.datum&&entry.changes.datum!==original.datum&&(original.ergebnis||sourceData.rows[originalIndex]?.ergebnis))throw Error('Termin einer gespielten Begegnung separat prüfen.');
    for(const team of targets){
     if(module!=='tables'&&team!==entry.team&&(team.startsWith('Jugend')!==entry.team.startsWith('Jugend')||![original.heim,original.gast].every(x=>String(x).toLowerCase().startsWith('ttf laudenbach'))))continue;
     const path=file(team,module),data=await get(path);
-    const matches=data.rows.filter(r=>key(r,module)===entry.key);
+    const matches=data.originalRows.flatMap((r,i)=>key(r,module)===entry.key?[data.rows[i]]:[]);
     if(matches.length>1)throw Error('Begegnung nicht eindeutig.');
     if(!matches.length){if(team===entry.team||module==='tables')throw Error('Sportdatenzeile nicht gefunden.');continue;}
     if(team===entry.team)found=true;
@@ -81,7 +81,7 @@ export async function planSport(git,head,drafts){
        if(module==='tables'&&!tableEditable.includes(field))continue;
        const ident=[path,entry.key,field].join('|');
        const conflict=registryChanges.find(x=>x.ident===ident&&!same(x.value,value));if(conflict)throw Object.assign(Error('Widersprüchliche Änderungen: '+team+' · '+entry.key+' · '+field),{draftIds:[conflict.draftId,d.id]});
-       registryChanges.push({ident,path,key:entry.key,field,value,draftId:d.id});row[field]=value;
+       if(!registryChanges.some(x=>x.ident===ident))registryChanges.push({ident,path,key:entry.key,field,value,draftId:d.id});row[field]=value;
       }
       if(module==='results')row.status=row.ergebnis?'gespielt':'geplant';
     }
@@ -89,7 +89,7 @@ export async function planSport(git,head,drafts){
    }
    if(!found)throw Error('Begegnung nicht gefunden.');
    if(module!=='tables')for(const path of ['assets/data/spieleStartseite.json','assets/data/startseiteSpiele.json']){
-    const data=await get(path);for(const row of data.rows.filter(r=>key(r,module)===entry.key&&(!r.klasse||!(/^[EJ] /.test(r.klasse))||r.klasse.startsWith(entry.team.startsWith('Jugend')?'J ':'E ')))){Object.assign(row,entry.changes);if(module==='results')row.status=row.ergebnis?'gespielt':'geplant';changed.add(path);for(const [field,value] of Object.entries(entry.changes))registryChanges.push({ident:[path,entry.key,field].join('|'),path,key:entry.key,field,value});}
+    const data=await get(path);for(const row of data.originalRows.flatMap((r,i)=>key(r,module)===entry.key&&(!r.klasse||!(/^[EJ] /.test(r.klasse))||r.klasse.startsWith(entry.team.startsWith('Jugend')?'J ':'E '))?[data.rows[i]]:[])){Object.assign(row,entry.changes);if(module==='results')row.status=row.ergebnis?'gespielt':'geplant';changed.add(path);for(const [field,value] of Object.entries(entry.changes))registryChanges.push({ident:[path,entry.key,field].join('|'),path,key:entry.key,field,value});}
    }
   }
  }
@@ -105,6 +105,7 @@ export async function planSport(git,head,drafts){
    data.rows=result.rows;
  }
 
+ for(const path of changed)if(/\/spiele(?:Herren|Jugend)/.test(path)){const keys=loaded.get(path).rows.map(r=>key(r,'schedules'));if(new Set(keys).size!==keys.length)throw Error(path+': Terminänderung erzeugt doppelte Begegnung.');}
  const plan=[...changed].map(path=>({path,operation:'update',baseRevision:loaded.get(path).sha,content:JSON.stringify(loaded.get(path).rows,null,2)+'\n'}));
  plan.push({path:registryPath,operation:registrySource?'update':'create',baseRevision:registrySource?.sha??null,content:JSON.stringify(registry,null,2)+'\n'});
  return plan;

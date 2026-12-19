@@ -131,3 +131,13 @@ assert.equal(shiftReady.matches.length,1);
 assert.equal(JSON.parse(exportBatch(buildBatch([shiftReady]))).matches[0].previousDatum,'2026-11-20');
 assert.equal(parseGames(shiftedText,{Herren2:[{...shiftedFixture,ergebnis:'2:9'}]},'auto','2026-12-05').drafts.length,0);
 assert.equal(parseGames(shiftedText,{Herren2:[{...shiftedFixture,datum:'20.09.2026'}]},'auto','2026-12-05').drafts.length,0);
+
+const {parseSchedules,scheduleDate}=await import('../assets/js/features/screenshot-import.mjs');
+const future={datum:'Sa., 16.01.2027',heim:'TTF Laudenbach III',gast:'TTF Laudenbach II',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+const schedules2={Herren2:[future],Herren3:[future]};
+const termin=parseSchedules('Sa. 23.01.2027 19:45 2 TTF Laudenbach III TTF Laudenbach II',schedules2);
+assert.equal(termin.drafts.length,1);assert.equal(termin.drafts[0].datum,'Sa., 23.01.2027');assert.equal(termin.drafts[0].uhrzeit,'19:45');assert.equal(termin.drafts[0].spielort,'2');
+assert.equal(parseSchedules('16.01. 18:30 1 TTF Laudenbach III TTF Laudenbach II',schedules2).drafts[0].datum,future.datum);
+assert.equal(parseSchedules('23.01.2027 19:45 TTF Laudenbach I TTF Laudenbach II',schedules2).drafts.length,0);
+assert.equal(scheduleDate('2027-02-31'),'');
+console.log('Spielplan-OCR: Termine, Gegner, Mehrfachzuordnung und ungültige Daten geprüft');

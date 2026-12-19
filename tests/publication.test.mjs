@@ -58,3 +58,27 @@ test('ranking distinguishes unreported results from absent results and retains l
  const r=buildRanking({games,season:'2026/27',cutoff:'2026-09-18',roster:{},summary:{spieler:[]},links,delta:null,archive:null,today:'2026-12-19'});
  assert.deepEqual(r.begegnungen.map(x=>x.status).sort(),['ergebnis-fehlt','fehlt']);assert.equal(sourceLinks(links)[0].schedule,'https://example.invalid/schedule');assert.equal(sourceLinks(links)[0].table,'https://example.invalid/table');
 });
+
+test('ranking may be prepared using own result draft but publication requires matching published score',async()=>{
+ const {buildRanking,draftResultOverlay,rankingReportIssues}=await import('../supabase/functions/_shared/ranking-data.mjs');
+ const row={datum:'Sa., 12.12.2026',heim:'TTF Laudenbach',gast:'A',ergebnis:null},players=['A B','C D','E F'];
+ const info={games:[[row]],season:'2026/27',cutoff:'2026-09-18',roster:{},summary:{spieler:players.map(name=>({name,master:5,spiele:5}))},links:{},delta:null,archive:null,today:'2026-12-19'};
+ const current=buildRanking(info),id=current.begegnungen[0].key;
+ const resultDraft={module:'results',operation:'update',base_revision:a,content:{changes:[{team:'Herren1',key:JSON.stringify([row.datum,row.heim,row.gast]),changes:{ergebnis:'9:4'}}]}};
+ assert.deepEqual(draftResultOverlay(current,a,resultDraft).results,{[id]:'9:4'});
+ assert.deepEqual(draftResultOverlay(current,b,resultDraft).results,{});
+ const draft={module:'ranking',operation:'update',base_revision:a,content:{schemaVersion:1,saison:'2026/27',reports:[{key:id,players,confirmed:true,expectedResult:'9:4',revision:null}]}};
+ assert.match(rankingReportIssues(current,a,draft)[0],/zuerst veröffentlicht/);
+ const published=buildRanking({...info,games:[[{...row,ergebnis:'9:4'}]]});
+ assert.deepEqual(rankingReportIssues(published,b,draft),[]);
+ assert.match(rankingReportIssues(buildRanking({...info,games:[[{...row,ergebnis:'4:9'}]]}),b,draft)[0],/geändert/);
+ assert.match(rankingReportIssues(published,b,{...draft,content:{...draft.content,reports:[{...draft.content.reports[0],expectedResult:undefined}]}})[0],/älterer Spielbericht/);
+});
+test('schedule derby is updated in both files even when both rankings carry a mirrored draft change',async()=>{
+ const row={datum:'Sa., 16.01.2027',heim:'TTF Laudenbach III',gast:'TTF Laudenbach II',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const git={read:async path=>path.endsWith('overrides.json')?null:{sha:b,text:JSON.stringify(path.includes('Herren2')||path.includes('Herren3')||path.includes('Startseite')?[row]:[])}};
+ const changes=['Herren2','Herren3'].flatMap(t=>sportChanges('schedules',[row],[{...row,datum:'Sa., 23.01.2027',uhrzeit:'19:45'}],t));
+ const plan=await planSport(git,a,[{id:'x',module:'schedules',operation:'update',base_revision:a,content:{changes}}]);
+ assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren2')).content)[0].datum,'Sa., 23.01.2027');
+ assert.equal(JSON.parse(plan.find(x=>x.path.includes('Herren3')).content)[0].uhrzeit,'19:45');
+});

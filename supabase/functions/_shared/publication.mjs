@@ -1,4 +1,4 @@
-import {readRepoRanking} from './ranking-data.mjs';
+import {readRepoRanking,rankingReportIssues} from './ranking-data.mjs';
 import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
 import {rosterExports} from './roster.mjs';
@@ -31,15 +31,8 @@ export async function planDrafts(github,head,drafts){
   }
   // Import inboxes need additional verification and are never raw-published.
   if(d.module==='ranking'){
-   if(d.base_revision!==head||d.operation!=='update')throw Error('Ranglistenbasis geändert.');
    const status=await readRepoRanking(github,head),c=d.content;
-   if(c.schemaVersion!==1||c.saison!==status.saison||!Array.isArray(c.reports)||!c.reports.length||c.reports.length>100)throw Error('Ungültiger Ranglistenentwurf.');
-   const keys=new Set();
-   for(const r of c.reports){
-    const fixture=status.begegnungen.find(f=>f.key===r.key);
-    if(!fixture||keys.has(r.key)||!fixture.ergebnis||!(fixture.status==='fehlt'||fixture.editable)||fixture.revision!==r.revision||r.confirmed!==true||!Array.isArray(r.players)||r.players.length<3||r.players.length>([fixture.heim,fixture.gast].every(x=>x.toLowerCase().startsWith('ttf laudenbach'))?12:6)||new Set(r.players).size!==r.players.length||r.players.some(n=>!status.spieler.some(p=>p.name===n&&p.eligible)))throw Error('Spielbericht nicht eindeutig oder nicht bestätigt: '+(fixture?fixture.heim+' – '+fixture.gast+' · '+fixture.datum:r.key));
-    keys.add(r.key);
-   }
+   const issues=rankingReportIssues(status,head,d);if(issues.length)throw Error(issues.join(' · '));
    // The existing rank workflow validates the source and computes the delta. Do not mix it with an unrelated atomic publication.
    if(drafts.length!==1)throw Error('Ranglistenimport einzeln veröffentlichen (separater Prüfworkflow).');
    if(old){const previous=JSON.parse(JSON.parse(old.text).payload);if(previous.reports.some(r=>status.begegnungen.find(f=>f.key===r.key)?.status==='fehlt'))throw Error('Vorheriger Ranglistenimport noch nicht bestätigt.');}
@@ -48,7 +41,7 @@ export async function planDrafts(github,head,drafts){
   }
   if(d.operation!=='delete'){
    if(!d.content||typeof d.content!=='object'||!Object.keys(d.content).length)throw Error('Inhalt fehlt: '+d.object_key);
-   if(d.module==='link-management'){const s=d.content.sources;if(!Array.isArray(s)||!s.length||s.some(r=>!['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].includes(r.team)||['schedule','table','report'].some(k=>typeof r[k]!=='string'||r[k]&&!/^https:\/\/[^\s]+$/.test(r[k])))||new Set(s.map(r=>r.team)).size!==s.length)throw Error('Ungültige Quellenlinks.');}else validateEditorial(d);
+   if(d.module==='link-management'){const s=d.content.sources;if(!Array.isArray(s)||!s.length||s.some(r=>!['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].includes(r.team)||['schedule','table'].some(k=>typeof r[k]!=='string'||r[k]&&!/^https:\/\/[^\s]+$/.test(r[k])))||s.some(r=>r.report!==undefined&&(typeof r.report!=='string'||r.report&&!/^https:\/\/[^\s]+$/.test(r.report)))||new Set(s.map(r=>r.team)).size!==s.length)throw Error('Ungültige Quellenlinks.');}else validateEditorial(d);
   }
   items.push({module:d.module,objectKey:d.object_key,operation:d.operation,content:d.content,baseRevision:d.base_revision,currentRevision:old?.sha??null,body:old?decodeContent(path,old.text).body:''});
  }

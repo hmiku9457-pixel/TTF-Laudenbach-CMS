@@ -15,7 +15,7 @@ export function fixtureToken(row){return sha(fixtureKey(row)).slice(0,32);}
 export function eventRevision(event){return sha(sortJson(event));}
 async function load(git,path,head,optional=false){const file=await git.read(path,head);if(!file){if(optional)return null;throw Error('Quelle fehlt: '+path);}return JSON.parse(file.text);}
 export function sourceLinks(links){
- return sportTeams.map(team=>({team,schedule:links.spielplaene?.find(x=>x.id==='spiele'+team)?.url||'',table:links.tabellen?.find(x=>x.id==='tabelle'+team)?.url||'',report:''}));
+ return sportTeams.map(team=>({team,schedule:links.spielplaene?.find(x=>x.id==='spiele'+team)?.url||'',table:links.tabellen?.find(x=>x.id==='tabelle'+team)?.url||''}));
 }
 export async function readSourceLinks(git,head){return sourceLinks(await load(git,'assets/data/links.json',head));}
 export function buildRanking({games,season,cutoff,roster,summary,links,delta,archive,history=[],today}){
@@ -38,4 +38,44 @@ export async function readRepoRanking(git,head){
  const years=(summary.saisons||[]).filter(s=>/^20\d{2}-\d{2}\.json$/.test(s)&&s!==slug+'.json').slice(0,40);
  const prior=await Promise.all(years.flatMap(s=>['delta','saison-archiv'].map(dir=>load(git,'content/ewige-rangliste/'+dir+'/'+s,head,true))));
  return buildRanking({games,season,cutoff:active.stichtag,roster,summary,links,delta,archive,history:prior.flatMap(x=>x?.begegnungen||[]),today:new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'})});
+}
+
+// An author's result draft is a planning input, never a published score.
+// Only an exact current source revision and known senior fixture can be used.
+export function draftResultOverlay(status,head,draft){
+ if(!draft||draft.module!=='results'||draft.operation!=='update')return {results:{},warning:''};
+ if(draft.base_revision!==head)return {results:{},warning:'Dein Ergebnisentwurf basiert auf einem älteren Stand. Vor der Übernahme bitte dort prüfen.'};
+ const results={},ambiguous=new Set();
+ for(const entry of Array.isArray(draft.content?.changes)?draft.content.changes:[]){
+  if(!/^Herren[1-5]$/.test(entry.team)||typeof entry.key!=='string'||!Object.hasOwn(entry.changes||{},'ergebnis'))continue;
+  const score=entry.changes.ergebnis;
+  if(score!==null&&!(typeof score==='string'&&/^\d{1,2}:\d{1,2}$/.test(score)&&score.split(':').map(Number).every(n=>n<=20)&&score!=='0:0'))continue;
+  let key;try{const parts=JSON.parse(entry.key);if(!Array.isArray(parts)||parts.length!==3||!parts.every(x=>typeof x==='string'))continue;key=fixtureToken({datum:parts[0],heim:parts[1],gast:parts[2]});}catch{continue;}
+  const f=status.begegnungen.find(f=>f.key===key&&f.teams.includes(Number(entry.team.slice(-1))));
+  if(!f||f.ergebnis===score)continue;
+  if(Object.hasOwn(results,key)&&results[key]!==score){ambiguous.add(key);continue;}
+  results[key]=score;
+ }
+ for(const k of ambiguous)delete results[k];
+ return {results,warning:ambiguous.size?'Widersprüchliche Ergebnisse im eigenen Entwurf. Bitte im Ergebniseditor korrigieren.':''};
+}
+
+export function rankingReportIssues(status,head,draft){
+ const c=draft.content;
+ if(draft.operation!=='update'||c?.schemaVersion!==1||c.saison!==status.saison||!Array.isArray(c.reports)||!c.reports.length||c.reports.length>100)return ['Ungültiger Ranglistenentwurf.'];
+ const keys=new Set(),problems=[];
+ for(const r of c.reports){
+  if(!r||typeof r.key!=='string'){problems.push('Ungültiger Spielbericht.');continue;}
+  const f=status.begegnungen.find(f=>f.key===r.key),label=f?f.heim+' – '+f.gast+' · '+f.datum:String(r.key);
+  if(!f||keys.has(r.key)){problems.push(label+': Begegnung nicht eindeutig.');continue;}
+  keys.add(r.key);
+  if(!f.ergebnis){problems.push(label+': Ergebnis muss zuerst veröffentlicht werden. Der Spielbericht bleibt gespeichert.');continue;}
+  if(typeof r.expectedResult==='string'){
+   if(r.expectedResult!==f.ergebnis){problems.push(label+': Ergebnis wurde geändert ('+f.ergebnis+'). Spielbericht erneut prüfen.');continue;}
+  }else if(draft.base_revision!==head){problems.push(label+': älterer Spielbericht ohne Ergebnisbindung. Bitte erneut prüfen.');continue;}
+  if(!(f.status==='fehlt'||f.editable)||f.revision!==r.revision){problems.push(label+': Spielbericht oder Revision wurde geändert.');continue;}
+  const max=[f.heim,f.gast].every(x=>x.toLowerCase().startsWith('ttf laudenbach'))?12:6;
+  if(r.confirmed!==true||!Array.isArray(r.players)||r.players.length<3||r.players.length>max||new Set(r.players).size!==r.players.length||r.players.some(n=>!status.spieler.some(p=>p.name===n&&p.eligible)))problems.push(label+': Spielbericht nicht eindeutig oder nicht bestätigt.');
+ }
+ return problems;
 }
