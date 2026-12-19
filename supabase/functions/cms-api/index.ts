@@ -20,7 +20,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -38,6 +38,37 @@ Deno.serve(async (req)=>{
  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
  return json({profile,permissions:(permissions||[]).map((p:{code:string})=>p.code),productionWrites:false});}
  if(profile.must_change_password)return json({error:'Passwortwechsel erforderlich; Administrator kontaktieren'},403);
+ if(route==='administration'||route==='admin-mutate'){
+ const {data:allowedAdmin,error:adminError}=await client.rpc('cms_admin_allowed',{p_actor:uid});
+ if(adminError)return json({error:'Administrationsprüfung fehlgeschlagen'},500);
+ if(!allowedAdmin)return json({error:'Nur Administratoren dürfen Benutzer und Rollen verwalten'},403);
+ if(route==='administration'){
+   const {data:state,error:stateError}=await client.rpc('cms_admin_state',{p_actor:uid});
+   if(stateError)return json({error:stateError.code==='42501'?'Keine Berechtigung':'Verwaltung konnte nicht geladen werden'},stateError.code==='42501'?403:500);
+   // Only the fields needed for administration leave the trusted backend.
+   const users: {id:string;email:string;confirmed:boolean;createdAt:string}[]=[];
+   for(let page=1;page<=10;page++){
+     const {data,error}=await client.auth.admin.listUsers({page,perPage:100});
+     if(error)return json({error:'Benutzerkonten konnten nicht geladen werden'},500);
+     users.push(...data.users.map(u=>({id:u.id,email:u.email||'',confirmed:Boolean(u.email_confirmed_at),createdAt:u.created_at})));
+     if(data.users.length<100)break;
+     if(page===10)return json({error:'Zu viele Konten für die aktuelle Verwaltungsansicht'},503);
+   }
+   return json({...state,users});
+ }
+ let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+ if(!['role-save','role-delete','user-save'].includes(b.command)||!Number.isSafeInteger(b.expectedRevision)||b.expectedRevision<1||!b.payload||typeof b.payload!=='object'||Array.isArray(b.payload))return json({error:'Ungültige Verwaltungsänderung'},400);
+ if(b.command==='user-save'){
+   if(typeof b.payload.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.payload.id)||typeof b.payload.active!=='boolean')return json({error:'Ungültiges Benutzerkonto'},400);
+   const {data,error}=await client.auth.admin.getUserById(b.payload.id);
+   if(error||!data?.user)return json({error:'Benutzerkonto nicht gefunden'},404);
+   if(b.payload.active&&!data.user.email_confirmed_at)return json({error:'E-Mail-Adresse muss vor der Freischaltung bestätigt sein'},400);
+ }
+ const {data,error}=await client.rpc('cms_admin_mutate',{p_actor:uid,p_command:b.command,p_payload:b.payload,p_revision:b.expectedRevision});
+ if(error){const code=error.code;return json({error:code==='40001'?'Verwaltung wurde verändert. Bitte neu laden.':code==='42501'?'Geschützte Änderung nicht erlaubt':code==='23503'?'Rolle ist zugewiesen oder Konto existiert nicht':code==='22023'?'Ungültige Angaben oder Berechtigungen':'Verwaltungsänderung fehlgeschlagen'},code==='40001'?409:code==='42501'?403:code==='23503'?409:code==='22023'?400:500);}
+ return json(data);
+ }
+
  if(route==='content'||route==='collection'){
  const urlParams=new URL(req.url).searchParams;
  const module=urlParams.get('module')||'',key=urlParams.get('key')||'';

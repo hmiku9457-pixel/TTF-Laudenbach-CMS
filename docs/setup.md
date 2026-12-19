@@ -8,4 +8,4 @@
 7. Separate GitHub App nur auf Webseiten-Repository installieren, benötigte Contents Read/Write, Actions Read (ggf. weitere eng begrenzt). Private Key ausschließlich Supabase Secrets. Erst Test-Repository anbinden; produktive Schreibfunktion bis Abnahme deaktiviert.
 8. Supabase Edge Functions und Veröffentlichungsscheduler einrichten; API-Tests und Deployment verifizieren. 
 
-**Aktueller Stand:** Pages-Deployment erfolgreich: https://hmiku9457-pixel.github.io/TTF-Laudenbach-CMS/. Datenbankgrundlage eingerichtet; Repository-Variables gesetzt. `cms-api` v1 ist in Frankfurt deployed (JWT-Prüfung aktiv); Auth-Konfiguration, echte Logins, GitHub-Anbindung und Scheduler stehen aus.
+**Aktueller Stand:** Pages-Deployment erfolgreich: https://hmiku9457-pixel.github.io/TTF-Laudenbach-CMS/. Datenbankgrundlage eingerichtet; Repository-Variables gesetzt. `cms-api` v2 ist in Frankfurt deployed (JWT-Prüfung aktiv). Auth-Registrierung deaktiviert, erster Admin freigeschaltet und Login erfolgreich; Benutzer-/Rollenverwaltung bereit zum visuellen Test. Kontenerstellung, Passwortwechsel, GitHub-Anbindung und Scheduler stehen aus.

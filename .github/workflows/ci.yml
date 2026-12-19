@@ -50,3 +50,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/fixture.sql
           for migration in supabase/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f "$migration"; done
           psql -v ON_ERROR_STOP=1 -f tests/sql/contract.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/admin-contract.sql

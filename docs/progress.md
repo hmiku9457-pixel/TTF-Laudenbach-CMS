@@ -77,3 +77,9 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Repository-Variablen für Frankfurt vom Administrator gesetzt. Erneuter Pages-Build wird geprüft.
 - `cms-api` v1 in Frankfurt deployed mit Gateway-JWT-Prüfung plus serverseitiger `auth.getUser(token)`-Prüfung und aktueller DB-Berechtigungsprüfung. Ohne Bearer-Token liefert GET /me HTTP 401. Noch kein echter Login getestet.
 - Bestehende Importmap (`deno.json`) für gemeinsame YAML-Verarbeitung beim Deployment verwendet. Keine produktive GitHub-Schreibfunktion.
+
+## 19.12.2026 – Paket B, Schritt B.3
+- Live-Deployment mit GitHub-Actions-Quelle und verifiziertem Vite-Bundle erfolgreich. Erster echter Login durch den Administrator bestätigt. Öffentliche und anonyme Registrierung deaktiviert. Geschütztes Admin-Profil mit 66 Berechtigungen initialisiert.
+- Produktive Benutzer- und Rollenverwaltung: bestätigte vorhandene Auth-Konten aktivieren/deaktivieren, Anzeigenamen, Rollen zuweisen; individuelle Rollen anlegen, bearbeiten und löschen, solange sie unzugewiesen sind. Verwaltungsrechte sind der geschützten Admin-Rolle vorbehalten.
+- Service-only RPCs; aktuelle Autorisierung im Backend und nochmals innerhalb der Transaktion. Revisionsschutz, Audit, Schutz vor Selbst-Aussperrung und Änderungen an geschützter Rolle. Isolierte SQL-Tests sowie Rollback-Integrationstest auf Frankfurt bestanden. Edge Function `cms-api` v2 deployed.
+- Offen: produktiver visueller Verwaltungstest, Anlage neuer Auth-Konten in der CMS-Oberfläche, erzwungener Passwortwechsel und Passwortreset, GitHub OAuth. Keine produktiven Schreibzugriffe auf die Vereinswebsite.
