@@ -139,3 +139,25 @@ test('private media references and temporary URLs cannot escape draft storage',a
  assert.equal(publicCatalog([{type:'blob',path:'assets/images/a.jpg',size:10},{type:'blob',path:'assets/data/config.json'}]).length,1);
  assert.equal(safeFilename('../Foto.jpg','image/webp'),'Foto.webp');
 });
+
+test('inactive albums are preserved in source but excluded from the public albums list',async()=>{
+ const {galleryAlbums,splitAlbums,validateGalleryManifest}=await import('../supabase/functions/_shared/gallery.mjs');
+ const img='/assets/images/gallery/test/a.jpg',src={albums:[{id:'one',title:'Aktiv',images:[img]},{id:'two',title:'Album 2',images:[img]}]};
+ const all=galleryAlbums(src);const changed=splitAlbums(src,all.map(x=>x.id==='two'?{...x,active:false}:x));
+ assert.deepEqual(changed.albums,[src.albums[0]]);assert.deepEqual(changed.inactive_albums,[src.albums[1]]);
+ validateGalleryManifest(changed);
+ const plan=await planDrafts({read:async()=>({sha:b,text:JSON.stringify(src)})},a,[{module:'galleries',object_key:'albums:single',operation:'update',content:changed,base_revision:b}]);
+ assert.deepEqual(JSON.parse(plan[0].content),changed);
+ assert.deepEqual(splitAlbums(changed,galleryAlbums(changed).map(x=>({...x,active:true}))).albums,src.albums);
+ assert.throws(()=>validateGalleryManifest({...changed,inactive_albums:[src.albums[0]]}),/eindeutige/);
+ assert.throws(()=>validateGalleryManifest({...changed,inactive_albums:[{id:'bad',title:'Falscher Pfad',images:['/assets/images/news/b.jpg']}]}),/Galerieordner/);
+});
+
+test('media usage finds private identifiers, encoded paths and relative references',async()=>{
+ const {containsMediaReference}=await import('../supabase/functions/_shared/media.mjs');
+ const ref='cms-media:00000000-0000-0000-0000-000000000123';
+ assert.equal(containsMediaReference({body:'![Foto](<'+ref+'>)'},ref),true);
+ assert.equal(containsMediaReference({body:'cms-media:00000000-0000-0000-0000-000000000124'},ref),false);
+ assert.equal(containsMediaReference('<img src="/assets/images/site/Mein%20Bild.jpg">','/assets/images/site/Mein Bild.jpg'),true);
+ assert.equal(containsMediaReference('<img src="../Mein Bild.jpg">','/assets/images/site/Mein Bild.jpg'),true);
+});

@@ -1,4 +1,4 @@
-import {MEDIA_LIMIT,stagedReferences,detectMime,extension,safeFilename} from '../_shared/media.mjs';
+import {MEDIA_LIMIT,stagedReferences,detectMime,extension,safeFilename,isPublicMediaPath,containsMediaReference} from '../_shared/media.mjs';
 // Authenticated CMS API. GitHub credentials remain server-side.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../_shared/github-app.mjs';
@@ -35,7 +35,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit','media'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready','media-upload'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit','media','media-usage','editorial-shell'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready','media-upload','media-mark','media-remove'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -77,24 +77,79 @@ Deno.serve(async (req)=>{
    return json({changed:true,signInAgain:true});
  }
  if(profile.must_change_password)return json({error:'Passwortwechsel erforderlich; Administrator kontaktieren'},403);
- if(route==='media'||route==='media-upload'){
+ if(route==='editorial-shell'){
+  const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
+  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+  if(!(permissions||[]).some((p:{code:string})=>['news.read','pages.read'].includes(p.code)))return json({error:'Keine Berechtigung'},403);
+  try{
+   const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:false});
+   const revision=await git.head();const paths=['navigation','settings','sponsors','documents'];
+   const rows=await Promise.all(paths.map(k=>git.read('content/site/'+k+'.json',revision)));
+   if(rows.some(r=>!r))throw Error('Website-Konfiguration fehlt');
+   return json(Object.fromEntries(paths.map((k,i)=>[k,JSON.parse(rows[i]!.text)])));
+  }catch{return json({error:'Veröffentlichte Seiteneinstellungen nicht verfügbar'},502);}
+ }
+ if(['media','media-upload','media-usage','media-mark','media-remove'].includes(route||'')){
  const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
  const rights=new Set((permissions||[]).map((p:{code:string})=>p.code));
  if(!rights.has('media.read')||(route==='media-upload'&&!rights.has('media.create')))return json({error:'Keine Medienberechtigung'},403);
  const storage=client.storage.from('draft-media');
+ const git=()=>createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:false});
+ if(route==='media-mark'){
+  if(!rights.has('media.delete'))return json({error:'Keine Berechtigung zum Vormerken einer Löschung'},403);
+  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+  if(typeof b.ref!=='string'||!b.ref.startsWith('/')||!isPublicMediaPath(b.ref.slice(1))||typeof b.mark!=='boolean'||b.ref.length>500)return json({error:'Ungültiger Medienpfad'},400);
+  let blobSha=null;
+  if(b.mark){try{const github=git(),items=await github.listMedia(await github.head());blobSha=items.find((x:any)=>x.ref===b.ref)?.blob_sha;if(!blobSha)return json({error:'Bilddatei wurde nicht im öffentlichen Repository gefunden'},404);}catch{return json({error:'GitHub-Prüfung derzeit nicht verfügbar'},502);}}
+  const {error:e}=await client.rpc('cms_mark_media_deletion',{p_user:uid,p_ref:b.ref,p_sha:blobSha,p_mark:b.mark});
+  if(e)return json({error:'Vormerkung konnte nicht gespeichert werden'},e.code==='42501'?403:500);
+  return json({marked:b.mark});
+ }
+ if(route==='media-remove'){
+  if(!rights.has('media.create')&&!rights.has('media.delete'))return json({error:'Keine Berechtigung zum Entfernen privater Uploads'},403);
+  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+  if(typeof b.ref!=='string'||!b.ref.startsWith('cms-media:')||!isUuid(b.ref.slice(10)))return json({error:'Ungültige private Medienreferenz'},400);
+  const id=b.ref.slice(10);
+  const {data:prepared,error:e}=await client.rpc('cms_prepare_media_removal',{p_user:uid,p_media:id});
+  if(e)return json({error:e.code==='23503'?'Das Bild wird noch in einem gespeicherten Entwurf verwendet. Zuerst sämtliche Zuordnungen entfernen und Entwürfe speichern.':e.code==='42501'?'Nur eigene private Uploads dürfen entfernt werden.':'Entfernen konnte nicht vorbereitet werden.'},e.code==='23503'?409:e.code==='42501'?403:500);
+  const row=prepared?.[0];if(!row)return json({error:'Entfernung konnte nicht vorbereitet werden'},500);
+  if(!row.already_purged){
+   const {error:removeError}=await storage.remove([row.storage_path]);if(removeError)return json({error:'Datei ist gesperrt; Storage-Entfernung noch offen. Bitte erneut versuchen.'},502);
+   const {error:finishError}=await client.from('media_uploads').update({purged_at:new Date().toISOString()}).eq('id',id).eq('owner_id',uid).eq('status','deleted');
+   if(finishError)return json({error:'Datei wurde entfernt; Abschluss noch offen. Bitte erneut versuchen.'},502);
+  }
+  return json({removed:true});
+ }
+ if(route==='media-usage'){
+  const ref=new URL(req.url).searchParams.get('ref')||'';
+  const privateRef=ref.startsWith('cms-media:');
+  if(privateRef){if(!isUuid(ref.slice(10)))return json({error:'Ungültige Referenz'},400);const {data:own,error:e}=await client.from('media_uploads').select('id').eq('id',ref.slice(10)).eq('owner_id',uid).maybeSingle();if(e||!own)return json({error:'Keine Berechtigung'},403);}
+  else if(!ref.startsWith('/')||!isPublicMediaPath(ref.slice(1))||ref.length>500)return json({error:'Ungültige Referenz'},400);
+  // Only own draft names and an aggregate number of other drafts are exposed.
+  const {data:rows,error:e}=await client.from('drafts').select('owner_id,module,object_key,content,operation').neq('operation','delete').limit(1000);
+  if(e)return json({error:'Entwurfsverwendungen können nicht ermittelt werden'},500);
+  const used=(rows||[]).filter(d=>containsMediaReference(d.content,ref));
+  const result={ownDrafts:used.filter(d=>d.owner_id===uid).map(d=>({module:d.module,key:d.object_key})),otherDraftCount:used.filter(d=>d.owner_id!==uid).length,draftScanComplete:(rows||[]).length<1000,locations:[] as string[],publicScanComplete:privateRef};
+  if(!privateRef){try{const github=git(),usage=await github.mediaUsage(ref,await github.head());result.locations=usage.locations;result.publicScanComplete=usage.complete;}catch{/* Incomplete scan is shown explicitly. */}}
+  return json(result);
+ }
  if(route==='media'){
-  const {data:rows,error:mediaError}=await client.from('media_uploads').select('id,filename,mime_type,size_bytes,storage_path').eq('owner_id',uid).eq('status','staged').order('created_at',{ascending:false}).limit(1000);
+  const {data:rows,error:mediaError}=await client.from('media_uploads').select('id,filename,mime_type,size_bytes,storage_path,status,purged_at').eq('owner_id',uid).is('purged_at',null).in('status',['staged','deleted']).order('created_at',{ascending:false}).limit(1000);
   if(mediaError)return json({error:'Medien konnten nicht geladen werden'},500);
   const items:any[]=[];let publicError='';
   const privateRows=rows||[];
-  const signed=privateRows.length?await storage.createSignedUrls(privateRows.map(r=>r.storage_path),900):{data:[],error:null};
+  const signed=privateRows.some(r=>r.status==='staged')?await storage.createSignedUrls(privateRows.filter(r=>r.status==='staged').map(r=>r.storage_path),900):{data:[],error:null};
   if(signed.error)publicError='Private Vorschauen derzeit nicht verfügbar.';
   const urls=new Map((signed.data||[]).map((r:any)=>[r.path,r.signedUrl]));
-  for(const r of privateRows)items.push({ref:'cms-media:'+r.id,filename:r.filename,mime_type:r.mime_type,size_bytes:r.size_bytes,private:true,preview:urls.get(r.storage_path)||null});
+  for(const r of privateRows)items.push({ref:'cms-media:'+r.id,filename:r.filename,mime_type:r.mime_type,size_bytes:r.size_bytes,private:true,removalPending:r.status==='deleted',preview:urls.get(r.storage_path)||null});
   try{
    const github=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:false});
-   items.push(...await github.listMedia(await github.head()));
+   const published=await github.listMedia(await github.head());
+   const {data:marks,error:marksError}=await client.from('media_deletion_marks').select('owner_id,public_ref,source_blob_sha').limit(1000);
+   if(marksError)publicError+=(publicError?' ':'')+'Löschvormerkungen konnten nicht geladen werden.';
+   else if((marks||[]).length===1000)publicError+=(publicError?' ':'')+'Löschvormerkungen möglicherweise unvollständig.';
+   items.push(...published.map((m:any)=>({...m,markedByMe:(marks||[]).some(r=>r.public_ref===m.ref&&r.owner_id===uid),marked:(marks||[]).some(r=>r.public_ref===m.ref),markStale:(marks||[]).some(r=>r.public_ref===m.ref&&r.source_blob_sha!==m.blob_sha)})));
   }catch{publicError+=(publicError?' ':'')+'Veröffentlichte Medien konnten nicht geladen werden.';}
   return json({items,publicError});
  }
@@ -167,7 +222,7 @@ Deno.serve(async (req)=>{
    if(b.payload.active&&!data.user.email_confirmed_at)return json({error:'E-Mail-Adresse muss vor der Freischaltung bestätigt sein'},400);
  }
  const {data,error}=await client.rpc('cms_admin_mutate',{p_actor:uid,p_command:b.command,p_payload:b.payload,p_revision:b.expectedRevision});
- if(error){const code=error.code;return json({error:code==='40001'?'Verwaltung wurde verändert. Bitte neu laden.':code==='42501'?'Geschützte Änderung nicht erlaubt':code==='23503'?'Rolle ist zugewiesen oder Konto existiert nicht':code==='22023'?'Ungültige Angaben oder Berechtigungen':'Verwaltungsänderung fehlgeschlagen'},code==='40001'?409:code==='42501'?403:code==='23503'?409:code==='22023'?400:500);}
+ if(error){const code=error.code;return json({error:code==='40001'?'Verwaltung wurde verändert. Bitte neu laden.':code==='42501'?'Geschützte Änderung nicht erlaubt':code==='23503'?'Rolle ist zugewiesen oder Konto existiert nicht':code==='22023'?'Ungültige Angaben oder Berechtigungen':'Verwaltungsänderung fehlgeschlagen'},code==='40001'?409:code==='42501'?403:code==='23503'?409:code==='22023'?400:code==='23503'?409:500);}
  return json(data);
  }
 
@@ -372,7 +427,7 @@ Deno.serve(async (req)=>{
  }else{
  if(typeof b.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Ungültige ID'},400);
  result=await client.rpc('cms_discard_draft',{p_user:uid,p_id:b.id,p_version:b.expectedVersion});}
- if(result.error){const code=result.error.code;return json({error:code==='40001'?'Versionskonflikt':code==='42501'?'Keine Berechtigung':code==='22023'?'Ungültiger Entwurf':'Entwurf konnte nicht verarbeitet werden'},code==='40001'?409:code==='42501'?403:code==='22023'?400:500);}
+ if(result.error){const code=result.error.code;return json({error:code==='40001'?'Versionskonflikt':code==='42501'?'Keine Berechtigung':code==='22023'?'Ungültiger Entwurf':code==='23503'?'Eine private Mediendatei wurde inzwischen entfernt. Bitte Zuordnung korrigieren.':'Entwurf konnte nicht verarbeitet werden'},code==='40001'?409:code==='42501'?403:code==='22023'?400:code==='23503'?409:500);}
  return json({draft:result.data});
  }catch{return json({error:'Interner Fehler'},500);}
 });

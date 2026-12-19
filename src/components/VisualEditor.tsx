@@ -44,27 +44,40 @@ function block(n:Node):string{
  return inline(n);
 }
 export function serializeEditor(el:HTMLElement){return Array.from(el.childNodes).map(block).join('').trim();}
-function MarkdownView({value,editable=false,mediaItems}:{value:string;editable?:boolean;mediaItems?:MediaItem[]}){
+export function MarkdownView({value,editable=false,mediaItems}:{value:string;editable?:boolean;mediaItems?:MediaItem[]}){
  const catalog=useMedia();const items=mediaItems||catalog.items;return <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={(url,key)=>key==='src'?url:defaultUrlTransform(url)} components={{
  img:({src,alt})=>{const url=mediaUrl(src||'',items);return url?<img src={url} alt={alt||''} data-media-ref={src} referrerPolicy="no-referrer"/>:<span data-media-ref={src} data-alt={alt||''} contentEditable={false}>[Bild: {alt||src||'ohne Beschreibung'}]</span>;},
  a:({href,children})=><a href={href} target={editable?undefined:'_blank'} rel="noopener noreferrer">{children}</a>
  }}>{value||''}</ReactMarkdown>;
 }
 export function VisualText({value,onChange,maxLength,allowMedia}:{value:string;onChange:(s:string)=>void;maxLength?:number;allowMedia:boolean}){
- const {locked}=useContext(EditorialContext),media=useMedia(),ref=useRef<HTMLDivElement>(null),last=useRef<string|null>(null),selection=useRef<Range|null>(null),[raw,setRaw]=useState(false),[picker,setPicker]=useState(false),[error,setError]=useState('');
+ const {locked}=useContext(EditorialContext),media=useMedia(),ref=useRef<HTMLDivElement>(null),last=useRef<string|null>(null),selection=useRef<Range|null>(null),replaceImage=useRef<HTMLElement|null>(null),[raw,setRaw]=useState(false),[picker,setPicker]=useState(false),[error,setError]=useState('');
  const html=renderToStaticMarkup(<MarkdownView value={value||''} editable mediaItems={media.items}/>);
  // React does not own the children while the user is editing; keep the caret in place.
- useLayoutEffect(()=>{if(!raw&&ref.current&&last.current!==value){ref.current.innerHTML=html;last.current=value;}},[value,raw,html]);
+ useLayoutEffect(()=>{
+  if(!raw&&ref.current){
+   if(last.current!==value){ref.current.innerHTML=html;last.current=value;}
+   // Resolve private previews as the media catalog arrives or signed URLs renew,
+   // without replacing the document or losing the user's caret.
+   for(const node of Array.from(ref.current.querySelectorAll<HTMLElement>('[data-media-ref]'))){
+    const path=node.dataset.mediaRef||'',url=mediaUrl(path,media.items);
+    if(node instanceof HTMLImageElement&&url&&node.getAttribute('src')!==url)node.src=url;
+    else if(node.tagName==='SPAN'&&url&&!node.querySelector('img')){
+     const img=document.createElement('img');img.src=url;img.alt=node.dataset.alt||'';img.dataset.mediaRef=path;img.referrerPolicy='no-referrer';node.replaceChildren(img);
+    }
+   }
+  }
+ },[value,raw,html,media.items]);
  function changed(){if(locked||!ref.current)return;const next=serializeEditor(ref.current);if(maxLength&&next.length>maxLength){setError('Maximal '+maxLength+' Zeichen.');last.current=null;ref.current.innerHTML=html;return;}setError('');last.current=next;onChange(next);}
  function cmd(command:string,arg?:string){if(locked||!ref.current)return;ref.current.focus();if(selection.current&&ref.current.contains(selection.current.commonAncestorContainer)){const sel=window.getSelection();sel?.removeAllRanges();sel?.addRange(selection.current);selection.current=null;}document.execCommand(command,false,arg);changed();}
- function addImage(path:string){if(!ref.current)return;const alt=window.prompt('Bildbeschreibung (Alt-Text)','');if(alt===null)return;const el=document.createElement('span');el.dataset.mediaRef=path;el.dataset.alt=alt;el.contentEditable='false';const url=mediaUrl(path,media.items);if(url){const img=document.createElement('img');img.src=url;img.alt=alt;img.dataset.mediaRef=path;el.appendChild(img);}else el.textContent='[Bild: '+(alt||path)+']';cmd('insertHTML',el.outerHTML+' ');}
+ function addImage(path:string){if(!ref.current)return;const target=replaceImage.current;replaceImage.current=null;if(target&&ref.current.contains(target)){const alt=target.getAttribute('alt')||target.dataset.alt||target.querySelector('img')?.alt||'';const span=document.createElement('span');span.dataset.mediaRef=path;span.dataset.alt=alt;span.contentEditable='false';const url=mediaUrl(path,media.items);if(url){const img=document.createElement('img');img.src=url;img.alt=alt;img.dataset.mediaRef=path;img.referrerPolicy='no-referrer';span.appendChild(img);}else span.textContent='[Bild: '+(alt||path)+']';target.replaceWith(span);changed();return;}const alt=window.prompt('Bildbeschreibung (Alt-Text)','');if(alt===null)return;const el=document.createElement('span');el.dataset.mediaRef=path;el.dataset.alt=alt;el.contentEditable='false';const url=mediaUrl(path,media.items);if(url){const img=document.createElement('img');img.src=url;img.alt=alt;img.dataset.mediaRef=path;el.appendChild(img);}else el.textContent='[Bild: '+(alt||path)+']';cmd('insertHTML',el.outerHTML+' ');}
  const tool=(label:string,action:()=>void)=><button type="button" disabled={locked} onMouseDown={e=>e.preventDefault()} onClick={action}>{label}</button>;
  return <div className="visual-text"><div className="toolbar visual-toolbar">
  {!raw&&<>{tool('Fett',()=>cmd('bold'))}{tool('Kursiv',()=>cmd('italic'))}{tool('Überschrift',()=>cmd('formatBlock','h2'))}{tool('Absatz',()=>cmd('formatBlock','p'))}{tool('Liste',()=>cmd('insertUnorderedList'))}{tool('Nummeriert',()=>cmd('insertOrderedList'))}{tool('Link',()=>{const url=window.prompt('Link-Adresse','https://');if(url&&/^https?:\/\/[^\s]+$/i.test(url))cmd('createLink',url);})}{tool('Tabelle',()=>cmd('insertHTML','<table><thead><tr><th>Spalte 1</th><th>Spalte 2</th></tr></thead><tbody><tr><td>Text</td><td>Text</td></tr></tbody></table><p><br></p>'))}{allowMedia&&media.canRead&&tool('Bild',()=>{const sel=window.getSelection();if(sel?.rangeCount&&ref.current?.contains(sel.getRangeAt(0).commonAncestorContainer))selection.current=sel.getRangeAt(0).cloneRange();setPicker(true);})}</>}
  <button type="button" disabled={locked} onClick={()=>{last.current=null;setRaw(v=>!v);}}>{raw?'Visuell bearbeiten':'Markdown-Quelltext'}</button></div>
- {raw?<textarea rows={7} value={value||''} maxLength={maxLength} disabled={locked} onChange={e=>onChange(e.target.value)}/>:<div className="visual-surface markdown-preview" ref={ref} role="textbox" aria-label="Visueller Texteditor" aria-multiline="true" aria-readonly={locked} contentEditable={!locked} suppressContentEditableWarning onInput={changed} onClick={e=>{if((e.target as HTMLElement).closest('a'))e.preventDefault();}} onPaste={e=>{e.preventDefault();cmd('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/>}
+ {raw?<textarea rows={7} value={value||''} maxLength={maxLength} disabled={locked} onChange={e=>onChange(e.target.value)}/>:<div className="visual-surface markdown-preview" ref={ref} role="textbox" aria-label="Visueller Texteditor" aria-multiline="true" aria-readonly={locked} contentEditable={!locked} suppressContentEditableWarning onInput={changed} onClick={e=>{const target=e.target as HTMLElement;if(target.closest('a'))e.preventDefault();if(!locked&&allowMedia&&media.canRead&&target.closest('[data-media-ref]')){const node=target.closest<HTMLElement>('[data-media-ref]')!;replaceImage.current=node.parentElement?.dataset.mediaRef?node.parentElement:node;setPicker(true);e.preventDefault();}}} onPaste={e=>{e.preventDefault();cmd('insertText',e.clipboardData.getData('text/plain'));}} onDrop={e=>e.preventDefault()}/>}
  {error&&<small role="alert">{error}</small>}
- {picker&&!locked&&<MediaPickerDialog onClose={()=>setPicker(false)} onSelect={r=>addImage(r[0])}/>}</div>;
+ {picker&&!locked&&<MediaPickerDialog onClose={()=>{setPicker(false);replaceImage.current=null;}} onSelect={r=>addImage(r[0])}/>}</div>;
 }
 function PreviewFields({fields,data}:{fields:Field[];data:any}){
  return <>{fields.filter(f=>!f.hidden).map(f=>{

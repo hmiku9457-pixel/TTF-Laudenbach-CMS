@@ -3,7 +3,7 @@ import {editorial,moduleFor,defaults,validate,type Collection} from '../schemas/
 import {Fields} from '../components/FieldEditor';
 import {MediaProvider,ProductionMedia} from '../components/ProductionMedia';
 import {GalleryEditor} from '../components/GalleryEditor';
-import {EditorialContext,DocumentPreview} from '../components/VisualEditor';
+import {EditorialCanvas} from '../components/EditorialCanvas';
 import {api} from '../services/auth';
 import {Administration} from './Administration';
 import {PasswordChange} from '../components/PasswordChange';
@@ -23,7 +23,6 @@ function canonical(value:any):string{return JSON.stringify(value,(_k,v)=>v&&type
 function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraft,onGuard}:{collection:Collection;me:Me;drafts:Draft[];refresh:()=>Promise<void>;initialRecord?:string;openedDraft?:string;onGuard:(dirty:boolean)=>void}){
 
  const module=moduleFor(collection),isCollection=collection.type==='collection',fields=collection.fields||[];
- const [preview,setPreview]=useState(true);
  const [records,setRecords]=useState<string[]>([]),[collectionLoading,setCollectionLoading]=useState(isCollection),[collectionError,setCollectionError]=useState('');
  const [record,setRecord]=useState(isCollection?(initialRecord||''):'single'),[newRecord,setNewRecord]=useState(''),[source,setSource]=useState<Source|null>(null),[data,setData]=useState<any>({});
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState(false);
@@ -108,7 +107,7 @@ function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraf
        {!editing&&canEdit&&<button disabled={busy} onClick={()=>{setEditing(true);setError('');setMessage('');}}>{source.exists||draft?'Entwurf bearbeiten':'Entwurf erstellen'}</button>}
        {editing&&<button disabled={busy} onClick={cancelEditing}>Bearbeitung abbrechen</button>}
      </div>
-     {module==='galleries'?<GalleryEditor data={data} locked={locked} onChange={setData}/>:module==='news'||module==='pages'?<EditorialContext.Provider value={{visual:true,locked}}><div className="toolbar editorial-preview-toggle"><button type="button" onClick={()=>setPreview(v=>!v)}>{preview?'Vorschau ausblenden':'Vorschau einblenden'}</button></div><div className={'editorial-layout '+(preview?'with-preview':'')}><fieldset className="panel content-fields document-fields" disabled={locked}><legend>Inhalte{locked?' (schreibgeschützt)':''}</legend><Fields mode="production" fields={fields} value={data} onChange={value=>{if(!locked)setData(value);}}/></fieldset>{preview&&<DocumentPreview fields={fields} data={data}/>}</div></EditorialContext.Provider>:module==='teams'&&data.roster?<TeamEditor roster={data.roster} locked={locked} quickEditable={canEdit&&!busy} onQuickChange={roster=>{if(canEdit&&!busy){setEditing(true);setData({...data,roster});}}} onChange={roster=>{if(!locked)setData({...data,roster});}}/>:module==='links'||module==='navigation'?<CompactEditor fields={fields} data={data} locked={locked} navigation={module==='navigation'} onChange={value=>{if(!locked)setData(value);}}/>:<fieldset className="panel content-fields" disabled={locked}>
+     {module==='galleries'?<GalleryEditor data={data} liveData={source.content} locked={locked} onChange={setData}/>:module==='news'||module==='pages'?<EditorialCanvas collection={collection} data={data} locked={locked} onChange={value=>{if(!locked)setData(value);}}/>:module==='teams'&&data.roster?<TeamEditor roster={data.roster} locked={locked} quickEditable={canEdit&&!busy} onQuickChange={roster=>{if(canEdit&&!busy){setEditing(true);setData({...data,roster});}}} onChange={roster=>{if(!locked)setData({...data,roster});}}/>:module==='links'||module==='navigation'?<CompactEditor fields={fields} data={data} locked={locked} navigation={module==='navigation'} onChange={value=>{if(!locked)setData(value);}}/>:<fieldset className="panel content-fields" disabled={locked}>
        <legend>Inhalte{locked?' (schreibgeschützt)':''}</legend>
        <Fields mode="production" fields={fields} value={data} onChange={value=>{if(!locked)setData(value);}}/>
      </fieldset>}

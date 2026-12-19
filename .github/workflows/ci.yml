@@ -55,3 +55,4 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/sql/admin-contract.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/account-contract.sql
           psql -v ON_ERROR_STOP=1 -f tests/sql/package-f-contract.sql
+          psql -v ON_ERROR_STOP=1 -f tests/sql/package-d21-contract.sql

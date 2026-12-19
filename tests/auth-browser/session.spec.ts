@@ -167,10 +167,11 @@ test('read-only News loads collection, opens first entry, keeps publication disa
  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
  await expect(page.getByText('2 Einträge aus GitHub geladen.')).toBeVisible();
  await expect(page.locator('.workspace-item').filter({hasText:'beispiel-eins'})).toHaveAttribute('aria-pressed','true');
- const first=page.locator('input[value="Beispiel-News eins"]');
+ const first=page.getByRole('textbox',{name:'Titel',exact:true});
  await expect(first).toBeVisible();
  await expect(first).toBeDisabled();
- await expect(first).toHaveCSS('background-color','rgb(232, 237, 240)');
+ await expect(first).toHaveValue('Beispiel-News eins');
+ await expect(first).toHaveCSS('cursor','default');
  const controls=page.locator('fieldset.content-fields').locator('input,textarea,select,button');
  expect(await controls.count()).toBeGreaterThan(5);
  for(const control of await controls.all())await expect(control).toBeDisabled();
@@ -180,7 +181,7 @@ test('read-only News loads collection, opens first entry, keeps publication disa
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
  await page.locator('.workspace-item').filter({hasText:'beispiel-zwei'}).click();
  await expect.poll(()=>contentCalls).toBe(2);
- await expect(page.locator('input[value="Beispiel-News zwei"]')).toBeVisible();
+ await expect(first).toHaveValue('Beispiel-News zwei');
 });
 
 test('editor must deliberately enter draft mode; cancel or save returns to read-only view',async({page})=>{
@@ -209,7 +210,7 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  });
  await page.goto('/');await login(page);
  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
- const titleInput=page.locator('fieldset.content-fields input').first();
+ const titleInput=page.getByRole('textbox',{name:'Titel',exact:true});
  const save=page.getByRole('button',{name:'Entwurf speichern',exact:true});
  const edit=page.getByRole('button',{name:'Entwurf bearbeiten',exact:true});
  await expect(titleInput).toHaveValue(source.title);
@@ -499,7 +500,7 @@ test('same-user session refresh preserves current editor and unsaved content whi
  await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),headRevision:'a'.repeat(40),content:{title:'Beispiel-News',summary:'Test'},body:''}}));
  await page.goto('/');await login(page);
  await sidebar(page,'News').click();
- const title=page.locator('fieldset.content-fields input').first();
+ const title=page.getByRole('textbox',{name:'Titel',exact:true});
  await expect(title).toHaveValue('Beispiel-News');
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
  await title.fill('Ungespeicherte Eingabe');
@@ -554,6 +555,35 @@ test('D.3 visual editor writes Markdown, shows live preview and preserves read-o
  const visual=page.getByRole('textbox',{name:'Visueller Texteditor'});
  await expect(visual).toHaveAttribute('contenteditable','false');await expect(visual.locator('strong')).toHaveText('Text');
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await expect(visual).toHaveAttribute('contenteditable','true');
- await visual.fill('Neuer Text');await expect(page.locator('.document-preview')).toContainText('Neuer Text');
+ await visual.fill('Neuer Text');await expect(page.locator('.canvas-website')).toContainText('Neuer Text');
+ await expect(page.locator('.document-preview')).toHaveCount(0);
+ await page.context().route('https://www.ttf-laudenbach.de/**',r=>r.fulfill({status:200,body:''}));
+ const popup=page.context().waitForEvent('page');await page.getByRole('button',{name:'Seitensimulation öffnen ↗'}).click();const preview=await popup;await expect(preview.locator('body')).toContainText('Neuer Text');await expect(preview.locator('body')).toContainText('PRIVATE SEITENSIMULATION');expect(preview.url()).toMatch(/^blob:/);await preview.close();
  await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);await expect(visual).toHaveAttribute('contenteditable','false');
+});
+
+test('D.2.1 album deactivation is a private draft and can be reversed',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['galleries.read','galleries.update']});
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ const album={id:'one',title:'Testalbum',images:['/assets/images/gallery/a.jpg'],image_descriptions:[]};let saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:{albums:[album]},body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.content.albums).toEqual([]);expect(body.content.inactive_albums).toEqual([album]);saved={id:'00000000-0000-0000-0000-000000000077',module:'galleries',object_key:'albums:single',owner_id:user.id,operation:'update',base_revision:body.baseRevision,version:1,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
+ await page.goto('/');await login(page);await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Galerien',exact:true}).click();
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
+ await page.getByRole('button',{name:'Deaktivieren',exact:true}).click();await expect(page.getByText('Inaktiv · Entwurf',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await page.getByRole('button',{name:'Aktivieren',exact:true}).click();await expect(page.getByText('Aktiv',{exact:true})).toBeVisible();
+});
+
+test('D.2.1 mediathek marks live file and removes own staged file via explicit actions',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['media.read','media.create','media.delete']});
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ const live='/assets/images/gallery/a.jpg',privateRef='cms-media:00000000-0000-0000-0000-000000000123';let marked=false,removed=false;
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:[{ref:live,filename:'Livefoto.jpg',mime_type:'image/jpeg',size_bytes:100,private:false,marked,markedByMe:marked},...(!removed?[{ref:privateRef,filename:'Privatfoto.jpg',mime_type:'image/jpeg',size_bytes:150,private:true}]:[])]}}));
+ await page.route(origin+'/functions/v1/cms-api/media-mark',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});const b=r.request().postDataJSON();expect(b.ref).toBe(live);marked=b.mark;return r.fulfill({headers:cors,json:{marked}});});
+ await page.route(origin+'/functions/v1/cms-api/media-remove',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON().ref).toBe(privateRef);removed=true;return r.fulfill({headers:cors,json:{removed:true}});});
+ await page.goto('/');await login(page);await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Mediathek',exact:true}).click();
+ await page.getByRole('button',{name:/Livefoto.jpg/}).click();await page.getByRole('button',{name:'Zur Löschung vormerken',exact:true}).click();await expect(page.getByRole('button',{name:'Löschvormerkung aufheben'})).toBeVisible();
+ await page.getByRole('button',{name:'Schließen',exact:true}).click();await page.getByRole('button',{name:/Privatfoto.jpg/}).click();
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Privaten Upload entfernen',exact:true}).click();await expect.poll(()=>removed).toBe(true);await expect(page.getByRole('button',{name:/Privatfoto.jpg/})).toHaveCount(0);
 });

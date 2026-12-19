@@ -1,4 +1,4 @@
-import {publicCatalog} from './media.mjs';
+import {publicCatalog,containsMediaReference,isPublicMediaPath} from './media.mjs';
 // Server-only adapter. No active publication endpoint or production credentials.
 // node:crypto works in Node tests and Deno Node compatibility; verify on real Edge runtime.
 import {createPrivateKey,sign} from 'node:crypto';
@@ -98,6 +98,22 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   if(r.truncated||!Array.isArray(r.tree))throw new GitHubAppError("collection");
   return publicCatalog(r.tree);
  }
+ async function mediaUsage(ref,headRevision){
+  if(!sha(headRevision)||!isPublicMediaPath(ref.slice(1)))throw Error('Invalid media reference');
+  const r=await call('/git/trees/'+headRevision+'?recursive=1','GET',undefined,'collection');
+  if(r.truncated||!Array.isArray(r.tree))throw new GitHubAppError('collection');
+  // Scan authored text and static routes, not generated bundles or binary content.
+  const relevant=r.tree.filter(x=>x.type==='blob'&&(/^(content\/(site|news|custom-pages)\/.*\.(json|md)$)/i.test(x.path)||/^(index\.html|(?:pages|components|templates)\/.*\.html|assets\/(?:css|js)\/.*\.(css|js|mjs))$/i.test(x.path)));
+  const files=relevant.filter(x=>sha(x.sha)&&Number(x.size)<=524288).slice(0,160);
+  const hits=[];let complete=files.length===relevant.length;
+  for(let i=0;i<files.length;i+=8){
+   await Promise.all(files.slice(i,i+8).map(async f=>{
+    try{const b=await call('/git/blobs/'+f.sha,'GET',undefined,'read');if(b.encoding!=='base64'||typeof b.content!=='string')throw Error('Invalid source');if(containsMediaReference(Buffer.from(b.content,'base64').toString('utf8'),ref))hits.push(f.path);}
+    catch{complete=false;}
+   }));
+  }
+  return {locations:hits.sort(),complete};
+ }
  async function prepare(plan,expectedHead){
   if(!Array.isArray(plan)||!plan.length||!sha(expectedHead))throw Error('Invalid plan');
   if(await head()!==expectedHead)throw Error('Branch changed before publication');
@@ -144,5 +160,5 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   const date=entries?.[0]?.commit?.committer?.date;
   return typeof date==='string'&&Number.isFinite(Date.parse(date))?date:null;
  }
- return {head,read,listCollection,listMedia,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
+ return {head,read,listCollection,listMedia,mediaUsage,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
 }
