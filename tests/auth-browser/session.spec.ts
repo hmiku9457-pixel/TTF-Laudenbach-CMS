@@ -558,7 +558,7 @@ test('D.3 visual editor writes Markdown, shows live preview and preserves read-o
  await visual.fill('Neuer Text');await expect(page.locator('.canvas-website')).toContainText('Neuer Text');
  await expect(page.locator('.document-preview')).toHaveCount(0);
  await page.context().route('https://www.ttf-laudenbach.de/**',r=>r.fulfill({status:200,body:''}));
- const popup=page.context().waitForEvent('page');await page.getByRole('button',{name:'Seitensimulation öffnen ↗'}).click();const preview=await popup;await expect.poll(()=>preview.url()).toMatch(/^blob:/);await expect(preview.locator('body')).toContainText('Neuer Text');await expect(preview.locator('body')).toContainText('PRIVATE SEITENSIMULATION');expect(preview.url()).toMatch(/^blob:/);await preview.close();
+ const popup=page.context().waitForEvent('page',{timeout:8000}).catch(()=>null);await page.getByRole('button',{name:'Seitensimulation öffnen ↗'}).click();await expect(page.getByRole('link',{name:'Letzte Simulation öffnen'})).toHaveAttribute('href',/^blob:/);const preview=await popup;if(!preview)throw new Error('Kein Vorschaufenster · '+await page.locator('.canvas-topbar').innerText());await expect.poll(()=>preview.url()).toMatch(/^blob:/);await expect(preview.locator('body')).toContainText('Neuer Text');await expect(preview.locator('body')).toContainText('PRIVATE SEITENSIMULATION');expect(preview.url()).toMatch(/^blob:/);await preview.close();
  await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);await expect(visual).toHaveAttribute('contenteditable','false');
 });
 
