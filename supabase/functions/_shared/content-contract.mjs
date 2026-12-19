@@ -57,6 +57,7 @@ export function makeDryRunPlan(items){
  if(!['create','update','delete'].includes(x.operation))throw Error('Invalid operation');
  if(x.operation==='create'&&x.currentRevision!==null||x.operation!=='create'&&x.currentRevision===null)throw Error('Operation/revision mismatch');
  if(x.operation==='delete'&&(!path.startsWith('content/news/')&&!path.startsWith('content/custom-pages/')))throw Error('Singleton/import cannot be deleted');
+ if(x.module==='teams'&&x.content?.roster)throw Error('CMS roster requires website migration before publication');
  const isImport=['results','tables','schedules','ranking'].includes(x.module);
  if(isImport&&(x.priorImportCompleted!==true))throw Error('Previous import not confirmed');
  const content=x.operation==='delete'?null:encodeContent(path,isImport?wrapImport(x.module,x.content):x.content,x.body||'');

@@ -1,28 +1,48 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useRef} from 'react';
 import {editorial,moduleFor,defaults,validate,type Collection} from '../schemas/schema';
 import {Fields} from '../components/FieldEditor';
 import {api} from '../services/auth';
 import {Administration} from './Administration';
 import {PasswordChange} from '../components/PasswordChange';
-type Draft={id:string;owner_id:string;module:string;object_key:string;content:any;base_revision:string|null;version:number;operation:'create'|'update'|'delete'};
-type Source={exists:boolean;baseRevision:string|null;content:any;body:string};
+import {Workspace,WorkspaceList} from '../components/Workspace';
+import {CompactEditor} from '../components/CompactEditors';
+import {TeamEditor} from '../components/TeamEditor';
+import {rosterErrors} from '../../supabase/functions/_shared/roster.mjs';
+type Draft={id:string;owner_id:string;module:string;object_key:string;content:any;base_revision:string|null;version:number;operation:'create'|'update'|'delete';updated_at?:string};
+type Source={exists:boolean;baseRevision:string|null;content:any;body:string;rosterSeed?:any};
 type Me={profile:{id:string;display_name:string;active:boolean;must_change_password:boolean};permissions:string[]};
-function ProductionEditor({collection,me,drafts,refresh}:{collection:Collection;me:Me;drafts:Draft[];refresh:()=>Promise<void>}){
+function canonical(value:any):string{return JSON.stringify(value,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);}
+function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraft,onGuard}:{collection:Collection;me:Me;drafts:Draft[];refresh:()=>Promise<void>;initialRecord?:string;openedDraft?:string;onGuard:(dirty:boolean)=>void}){
+
  const module=moduleFor(collection),isCollection=collection.type==='collection',fields=collection.fields||[];
  const [records,setRecords]=useState<string[]>([]),[collectionLoading,setCollectionLoading]=useState(isCollection),[collectionError,setCollectionError]=useState('');
- const [record,setRecord]=useState(isCollection?'':'single'),[newRecord,setNewRecord]=useState(''),[source,setSource]=useState<Source|null>(null),[data,setData]=useState<any>({});
+ const [record,setRecord]=useState(isCollection?(initialRecord||''):'single'),[newRecord,setNewRecord]=useState(''),[source,setSource]=useState<Source|null>(null),[data,setData]=useState<any>({});
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState(false);
  const key=collection.name+':'+record;
- const draft=drafts.find(d=>d.owner_id===me.profile.id&&d.module===module&&d.object_key===key);
+ const ownDraft=drafts.find(d=>d.owner_id===me.profile.id&&d.module===module&&d.object_key===key);
+ const foreignDraft=openedDraft?drafts.find(d=>d.id===openedDraft&&d.owner_id!==me.profile.id&&d.module===module&&d.object_key===key):undefined;
+ const draft=foreignDraft||ownDraft;
+ const fromSource=(r:Source,d?:Draft)=>{
+   const content=d?.content??(r.exists?r.content:defaults(fields));
+   if(module==='teams'&&r.content.roster&&!content.roster){
+     const roster={...r.content.roster,teams:r.content.roster.teams.map((t:any)=>content[t.id]?{...t,...content[t.id],captainId:content[t.id].captain===t.captain?t.captainId:null}:t)};
+     return {...content,roster};
+   }
+   return content;
+ };
  const has=(a:string)=>me.permissions.includes(module+'.'+a);
  const operation=source?.exists?'update':'create';
- const conflict=Boolean(draft&&source&&draft.base_revision!==source.baseRevision);
- const canEdit=Boolean(source&&!conflict&&has(operation)&&draft?.operation!=='delete');
- const canDiscard=Boolean(draft&&has(draft.operation));
- const baseline=source?(draft?.content??(source.exists?source.content:defaults(fields))):{};
- const dirty=Boolean(source&&editing&&JSON.stringify(data)!==JSON.stringify(baseline));
+ const rosterConflict=Boolean(module==='teams'&&draft?.content?.roster&&source?.content?.roster&&canonical(draft.content.roster.sourceRevisions)!==canonical(source.content.roster.sourceRevisions));
+ const conflict=Boolean(draft&&source&&(draft.base_revision!==source.baseRevision||rosterConflict));
+ const canEdit=Boolean(source&&(module!=='teams'||source.content.roster)&&!foreignDraft&&!conflict&&has(operation)&&draft?.operation!=='delete');
+ const canDiscard=Boolean(draft&&!foreignDraft&&has(draft.operation));
+ const baseline=source?fromSource(source,draft):{};
+ const dirty=Boolean(source&&editing&&canonical(data)!==canonical(baseline));
  const locked=busy||!editing||!canEdit;
- const errors=source?validate(fields,data):[];
+ const errors=source?(module==='teams'&&data.roster?rosterErrors(data.roster):validate(fields,data)):[];
+ useEffect(()=>{onGuard(dirty||busy);return()=>onGuard(false);},[dirty,busy]);
+ const ownItems=Array.from(new Set([...records,...drafts.filter(d=>d.owner_id===me.profile.id&&d.module===module&&d.object_key.startsWith(collection.name+':')).map(d=>d.object_key.split(':')[1]),...(record?[record]:[])])).sort();
+
 
  useEffect(()=>{
    if(!isCollection)return;
@@ -36,13 +56,14 @@ function ProductionEditor({collection,me,drafts,refresh}:{collection:Collection;
  useEffect(()=>{
    let alive=true;setSource(null);setEditing(false);setError('');setMessage('');
    if(record)api('content?module='+encodeURIComponent(module)+'&key='+encodeURIComponent(key)).then((r:Source)=>{
-     if(!alive)return;setSource(r);setData(draft?.content??(r.exists?r.content:defaults(fields)));
+     if(!alive)return;const normalized=module==='teams'&&r.rosterSeed&&!r.content.roster?{...r,content:{...r.content,roster:r.rosterSeed}}:r;setSource(normalized);setData(fromSource(normalized,draft));
    }).catch(e=>{if(alive)setError(e.message);});
    return()=>{alive=false;};
  },[key]);
 
  const choose=(r:string)=>{
    if(r===record)return;
+   if(busy)return;
    if(dirty&&!window.confirm('Ungespeicherte Eingaben verwerfen?'))return;
    setEditing(false);setSource(null);setRecord(r);
  };
@@ -51,7 +72,7 @@ function ProductionEditor({collection,me,drafts,refresh}:{collection:Collection;
    setData(baseline);setEditing(false);setError('');setMessage('');
  };
  async function save(op:'create'|'update'|'delete'){
-   if(!source||busy||conflict||!has(op)||(op!=='delete'&&(!editing||!canEdit||!dirty)))return;
+   if(!source||busy||foreignDraft||conflict||!has(op)||(module==='teams'&&errors.length>0)||(op!=='delete'&&(!editing||!canEdit||!dirty)))return;
    setBusy(true);setError('');
    try{
      await api('drafts',{module,objectKey:key,operation:op,content:op==='delete'?{}:data,baseRevision:source.baseRevision,expectedVersion:draft?.version||0});
@@ -61,23 +82,16 @@ function ProductionEditor({collection,me,drafts,refresh}:{collection:Collection;
  async function discardDraft(){
    if(!draft||!source||busy||!canDiscard||!window.confirm('Entwurf und ungespeicherte Änderungen verwerfen?'))return;
    setBusy(true);setError('');
-   try{await api('discard-draft',{id:draft.id,expectedVersion:draft.version});await refresh();setData(source.exists?source.content:defaults(fields));setEditing(false);setMessage('Entwurf verworfen.');}
+   try{await api('discard-draft',{id:draft.id,expectedVersion:draft.version});await refresh();setData(fromSource(source));setEditing(false);setMessage('Entwurf verworfen.');}
    catch(e){setError(String(e));}finally{setBusy(false);}
  }
 
- return <section>
-   <h1>{collection.label}</h1><p>{collection.path}</p>
-   {isCollection&&<div className="panel toolbar">
-     <select aria-label="Eintrag" value={record} disabled={busy||collectionLoading} onChange={e=>choose(e.target.value)}>
-       <option value="">{collectionLoading?'Einträge werden geladen …':'Eintrag wählen'}</option>
-       {Array.from(new Set([...records,...drafts.filter(d=>d.module===module&&d.object_key.startsWith(collection.name+':')).map(d=>d.object_key.split(':')[1]),...(record?[record]:[])])).sort().map(r=><option key={r}>{r}</option>)}
-     </select>
-     {has('create')&&<><input aria-label="Neuer Slug" value={newRecord} onChange={e=>setNewRecord(e.target.value)} placeholder="neuer-dateiname"/><button disabled={busy||!/^[a-z0-9][a-z0-9_-]{0,119}$/.test(newRecord)||records.includes(newRecord)} onClick={()=>{choose(newRecord);setNewRecord('');}}>+ Neuer Eintrag</button></>}
-   </div>}
-   {isCollection&&(collectionError?<p role="alert" className="notice">{collectionError}</p>:<p role="status">{collectionLoading?'GitHub-Einträge werden geladen …':records.length===0?'Keine bestehenden Einträge in GitHub vorhanden.':records.length+' '+(records.length===1?'Eintrag':'Einträge')+' aus GitHub geladen.'}</p>)}
+ const editor=<>
+   {isCollection&&(collectionError?<p role="alert" className="notice">{collectionError}</p>:<p role="status" className="muted">{collectionLoading?'GitHub-Einträge werden geladen …':records.length===0?'Keine bestehenden Einträge in GitHub vorhanden.':records.length+' '+(records.length===1?'Eintrag':'Einträge')+' aus GitHub geladen.'}</p>)}
    {error&&<p role="alert" className="notice">{error}</p>}
    {conflict&&<p className="notice">GitHub-Daten wurden seit der Entwurfserstellung geändert. Kein Speichern/Publizieren ohne erneute Konfliktprüfung. Entwurf kann verworfen werden.</p>}
    {source?<><p>Basis: {source.baseRevision||'Neues Objekt'} {draft?' · Entwurf v'+draft.version:''}</p>
+     {foreignDraft&&<p className="notice">Fremder Entwurf · schreibgeschützt</p>}
      {draft?.operation==='delete'&&<p className="notice">Löschentwurf gespeichert.</p>}
      <div className="toolbar">
        <strong>{editing&&canEdit?'Entwurfsmodus':'Lesemodus'}</strong>
@@ -85,29 +99,56 @@ function ProductionEditor({collection,me,drafts,refresh}:{collection:Collection;
        {!editing&&canEdit&&<button disabled={busy} onClick={()=>{setEditing(true);setError('');setMessage('');}}>{source.exists||draft?'Entwurf bearbeiten':'Entwurf erstellen'}</button>}
        {editing&&<button disabled={busy} onClick={cancelEditing}>Bearbeitung abbrechen</button>}
      </div>
-     <fieldset className="panel content-fields" disabled={locked}>
+     {module==='teams'&&data.roster?<TeamEditor roster={data.roster} locked={locked} onChange={roster=>{if(!locked)setData({...data,roster});}}/>:module==='links'||module==='navigation'?<CompactEditor fields={fields} data={data} locked={locked} navigation={module==='navigation'} onChange={value=>{if(!locked)setData(value);}}/>:<fieldset className="panel content-fields" disabled={locked}>
        <legend>Inhalte{locked?' (schreibgeschützt)':''}</legend>
        <Fields mode="production" fields={fields} value={data} onChange={value=>{if(!locked)setData(value);}}/>
-     </fieldset>
+     </fieldset>}
      {source.body&&<details className="panel"><summary>Bestehender Legacy-Markdown-Body (unverändert)</summary><pre>{source.body}</pre></details>}
-     {errors.length>0&&editing&&<details className="panel"><summary>{errors.length} Validierungshinweise (Entwürfe dürfen unvollständig sein)</summary><ul>{errors.map((e,i)=><li key={i}>{e}</li>)}</ul></details>}
+     {errors.length>0&&editing&&<details className="panel"><summary>{errors.length} Validierungshinweise{module==='teams'?' (vor dem Speichern korrigieren)':' (Entwürfe dürfen unvollständig sein)'}</summary><ul>{errors.map((e,i)=><li key={i}>{e}</li>)}</ul></details>}
      <div className="toolbar panel">
-       <button disabled={locked||!dirty} onClick={()=>save(operation)}>Entwurf speichern</button>
-       {isCollection&&source.exists&&has('delete')&&<button disabled={busy||conflict||draft?.operation==='delete'} onClick={()=>{if(window.confirm('Löschung nur als privaten Entwurf vormerken?'))save('delete');}}>Löschung vormerken</button>}
+       <button disabled={locked||!dirty||(module==='teams'&&errors.length>0)} onClick={()=>save(operation)}>Entwurf speichern</button>
+       {isCollection&&!foreignDraft&&source.exists&&has('delete')&&<button disabled={busy||conflict||draft?.operation==='delete'} onClick={()=>{if(window.confirm('Löschung nur als privaten Entwurf vormerken?'))save('delete');}}>Löschung vormerken</button>}
        {draft&&canDiscard&&<button disabled={busy} onClick={discardDraft}>Entwurf verwerfen</button>}
        <button disabled title="GitHub-Publikation wird erst nach Integrationstests freigegeben">Veröffentlichen (noch deaktiviert)</button>
      </div>
      <p role="status">{message}</p>
    </>:record&&!error?<p>Inhalte werden geladen …</p>:null}
- </section>;
+ </>;
+ return <section><div className="page-head"><h1>{collection.label}</h1></div>
+ {isCollection?<Workspace list={<WorkspaceList label="Einträge" selected={record} disabled={busy||collectionLoading||Boolean(foreignDraft)} onSelect={choose} items={ownItems.map(r=>{const d=drafts.find(d=>d.owner_id===me.profile.id&&d.object_key===collection.name+':'+r&&d.module===module);return {id:r,label:d?.content?.title||r.replace(/[-_]/g,' '),detail:r,tag:d?'Entwurf':undefined};})} extra={has('create')&&!foreignDraft&&<div className="new-entry"><input aria-label="Neuer Slug" value={newRecord} onChange={e=>setNewRecord(e.target.value.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\s+/g,'-'))} placeholder="Titel / Dateiname"/><button type="button" disabled={busy||collectionLoading||!/^[a-z0-9][a-z0-9_-]{0,119}$/.test(newRecord)||ownItems.includes(newRecord)} onClick={()=>{choose(newRecord);setNewRecord('');}}>+ Neuer Eintrag</button></div>}/>}>{editor}</Workspace>:editor}</section>;
 }
+const navGroups=[
+ {label:'Arbeitsplatz',items:[['dashboard','Übersicht','▦'],['drafts','Entwürfe','▤']]},
+ {label:'Redaktion',items:[['news','News','▧'],['galleries','Galerien','▩'],['pages','Webseitentexte','≡'],['navigation','Navigation','☷'],['links','Links','↗']]},
+ {label:'Spielbetrieb',items:[['teams','Mannschaften','♟']]},
+ {label:'Verwaltung',items:[['administration','Benutzer & Rollen','⚙'],['password','Mein Passwort','◇']]}
+];
+const moduleLabel=(m:string)=>navGroups.flatMap(g=>g.items).find(i=>i[0]===m)?.[1]||m;
+const operationLabel={create:'Neuer Eintrag',update:'Bearbeitung',delete:'Löschung'};
 export function Production({me,onSignOut,onPasswordChanged}:{me:Me;onSignOut:()=>void;onPasswordChanged:()=>void}){
- const groups=[['news','News'],['galleries','Galerien'],['navigation','Navigation'],['pages','Webseitentexte'],['links','Links'],['teams','Mannschaften']];
- const allowed=groups.filter(([m])=>me.permissions.includes(m+'.read'));
  const canAdmin=me.permissions.includes('users.manage')&&me.permissions.includes('roles.manage');
- const [page,setPage]=useState('dashboard'),[collection,setCollection]=useState(''),[drafts,setDrafts]=useState<Draft[]>([]),[error,setError]=useState(''),[ready,setReady]=useState(false);
- const refresh=async()=>{try{const r=await api('drafts');setDrafts(r.drafts||[]);setReady(true);}catch(e){setError(String(e));throw e;}};
- useEffect(()=>{refresh().catch(()=>{});},[]);
+ const [page,setPage]=useState('dashboard'),[collection,setCollection]=useState(''),[drafts,setDrafts]=useState<Draft[]>([]),[error,setError]=useState(''),[ready,setReady]=useState(false),[collapsed,setCollapsed]=useState(false);
+ const [target,setTarget]=useState<{record:string;id:string}|null>(null),[draftFilter,setDraftFilter]=useState('all'),[visit,setVisit]=useState(0);
+ const [activeUsers,setActiveUsers]=useState<number|null>(null);
+ const guard=useRef(false);
+ const onGuard=(dirty:boolean)=>{guard.current=dirty;};
+ const refresh=async()=>{try{const r=await api('drafts');setDrafts(r.drafts||[]);setReady(true);setError('');}catch(e){setError(String(e));throw e;}};
+ useEffect(()=>{refresh().catch(()=>{});const listener=(e:BeforeUnloadEvent)=>{if(guard.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',listener);return()=>window.removeEventListener('beforeunload',listener);},[]);
+ useEffect(()=>{if(!canAdmin||page!=='dashboard')return;let alive=true;api('administration').then(r=>{if(alive)setActiveUsers(Array.isArray(r.profiles)?r.profiles.filter((p:any)=>p.active).length:null);}).catch(()=>{if(alive)setActiveUsers(null);});return()=>{alive=false;};},[canAdmin,page]);
+ const allowed=(m:string)=>['dashboard','drafts','password'].includes(m)||m==='administration'&&canAdmin||editorial.some(c=>moduleFor(c)===m)&&me.permissions.includes(m+'.read');
+ const leave=()=>!guard.current||window.confirm('Ungespeicherte Eingaben oder laufende Bearbeitung verlassen?');
+ const go=(m:string)=>{if(!allowed(m)||!leave())return;guard.current=false;setPage(m);setCollection('');setTarget(null);setVisit(v=>v+1);if(m==='drafts'||m==='dashboard')refresh().catch(()=>{});};
+ const open=(d:Draft)=>{if(!allowed(d.module)||!leave())return;const [name,record]=d.object_key.split(':');if(!editorial.some(c=>c.name===name&&moduleFor(c)===d.module))return;guard.current=false;setPage(d.module);setCollection(name);setTarget({record,id:d.id});setVisit(v=>v+1);};
  const selected=editorial.filter(c=>moduleFor(c)===page),c=selected.find(x=>x.name===collection)||selected[0];
- return <div className="shell"><aside><div className="brand">TTF Laudenbach <small>CMS · Entwicklungsumgebung</small></div><nav><button onClick={()=>setPage('dashboard')}>Übersicht</button>{allowed.map(([id,label])=><button key={id} onClick={()=>{setPage(id);setCollection('');}} className={page===id?'active':''}>{label}</button>)}<button onClick={()=>setPage('drafts')}>Entwürfe</button>{canAdmin&&<button className={page==='administration'?'active':''} onClick={()=>setPage('administration')}>Benutzer &amp; Rollen</button>}<button className={page==='password'?'active':''} onClick={()=>setPage('password')}>Mein Passwort</button><button onClick={onSignOut}>Abmelden</button></nav><div className="version">v0.3.0 · {import.meta.env.VITE_BUILD_SHA||'lokal'}</div></aside><main><div className="banner">Geschützte Entwicklungsumgebung · Produktive GitHub-Schreiboperationen deaktiviert</div>{error&&<p role="alert">{error}</p>}{page==='dashboard'?<><h1>Übersicht</h1><p>Angemeldet als {me.profile.display_name||'CMS-Benutzer'}.</p><div className="panel">{drafts.length} sichtbare Entwürfe. Veröffentlichung, Medienupload und Sportdaten folgen nach Backend-Integration.</div></>:page==='password'?<PasswordChange onDone={onPasswordChanged}/>:page==='administration'&&canAdmin?<Administration actorId={me.profile.id}/>:page==='drafts'?<><h1>Entwürfe</h1><div className="panel">{drafts.length?drafts.map(d=><p key={d.id}>{d.object_key} · v{d.version} · {d.operation}{d.owner_id!==me.profile.id?' · Fremder Entwurf (lesend)':''}</p>):'Keine Entwürfe'}</div></>:c&&allowed.some(([m])=>m===page)&&ready?<>{selected.length>1&&<div className="panel toolbar">{selected.map(x=><button key={x.name} onClick={()=>setCollection(x.name)}>{x.label}</button>)}</div>}<ProductionEditor key={c.name} collection={c} me={me} drafts={drafts} refresh={refresh}/></>:!ready?<p>Entwürfe werden geladen …</p>:null}</main></div>;
+ const mine=drafts.filter(d=>d.owner_id===me.profile.id),other=drafts.filter(d=>d.owner_id!==me.profile.id);
+ const visibleModules=navGroups.flatMap(g=>g.items).filter(([id])=>allowed(id)&&editorial.some(c=>moduleFor(c)===id));
+ return <div className={'shell production-shell '+(collapsed?'nav-collapsed':'')}><aside className="cms-sidebar"><div className="brand-row"><div className="brand">{collapsed?'TTF':'TTF Laudenbach'}{!collapsed&&<small>CMS</small>}</div><button className="nav-toggle" type="button" aria-label={collapsed?'Navigation ausklappen':'Navigation einklappen'} aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?'»':'«'}</button></div>
+ <nav aria-label="Hauptnavigation">{navGroups.map(g=>{const items=g.items.filter(([id])=>allowed(id));return items.length?<div className="nav-group" key={g.label}>{!collapsed&&<small>{g.label}</small>}{items.map(([id,label,icon])=><button type="button" key={id} title={label} aria-label={label} aria-current={page===id?'page':undefined} onClick={()=>go(id)} className={page===id?'active':''}><span className="nav-icon" aria-hidden="true">{icon}</span>{!collapsed&&<span>{label}</span>}</button>)}</div>:null;})}</nav>
+ <div className="sidebar-bottom"><button type="button" title="Abmelden" aria-label="Abmelden" onClick={()=>{if(leave())onSignOut();}}><span className="nav-icon" aria-hidden="true">↪</span>{!collapsed&&'Abmelden'}</button>{!collapsed&&<div className="version">v0.3.0 · {String(import.meta.env.VITE_BUILD_SHA||'lokal').slice(0,7)}</div>}</div></aside>
+ <main className="cms-main"><div className="banner">Entwicklungsumgebung · Veröffentlichung auf der Vereinswebseite noch deaktiviert</div>{error&&<p role="alert">{error}</p>}
+ {page==='dashboard'?<><div className="page-head"><div><h1>Übersicht</h1><p>Angemeldet als {me.profile.display_name||'CMS-Benutzer'}.</p></div><button onClick={()=>refresh().catch(()=>{})}>Aktualisieren</button></div><div className="kpi-grid">
+ {[['Eigene Entwürfe',mine.length,()=>{setDraftFilter('own');go('drafts');}],['Sichtbare Entwürfe',drafts.length,()=>{setDraftFilter('all');go('drafts');}],[canAdmin?'Aktive Benutzer':'Redaktionsbereiche',canAdmin?(activeUsers??'—'):visibleModules.length,null],['Veröffentlichungen','Noch deaktiviert',null]].map(([label,value,action])=>action?<button className="kpi-card" key={String(label)} onClick={action as ()=>void}><small>{label as string}</small><strong>{ready?String(value):'…'}</strong></button>:<div className="kpi-card" key={String(label)}><small>{label as string}</small><strong className={typeof value==='string'?'kpi-text':''}>{String(value)}</strong></div>)}</div>
+ <h2>Redaktionsbereiche</h2><div className="cards">{visibleModules.map(([m,label,icon])=><button className="panel tile" key={m} onClick={()=>go(m)}><span className="nav-icon">{icon}</span> {label}</button>)}</div>
+ {canAdmin&&<button className="panel tile" onClick={()=>go('administration')}>Benutzer &amp; Rollen verwalten</button>}</>:page==='password'?<PasswordChange onDone={onPasswordChanged}/>:page==='administration'&&canAdmin?<Administration actorId={me.profile.id}/>:page==='drafts'?<><div className="page-head"><h1>Entwürfe</h1><button onClick={()=>refresh().catch(()=>{})}>Aktualisieren</button></div><div className="toolbar compact-tabs">{[['all','Alle',drafts.length],['own','Eigene',mine.length],['other','Fremde',other.length]].map(([id,label,count])=><button key={id} className={draftFilter===id?'chosen':''} aria-pressed={draftFilter===id} onClick={()=>setDraftFilter(String(id))}>{label} ({count})</button>)}</div>
+ <div className="draft-list">{(draftFilter==='own'?mine:draftFilter==='other'?other:drafts).map(d=>{const supported=editorial.some(c=>moduleFor(c)===d.module&&c.name===d.object_key.split(':')[0]);return <div className="draft-row" key={d.id}><div><strong>{d.content?.title||editorial.find(c=>c.name===d.object_key.split(':')[0])?.label||d.object_key}</strong><div className="toolbar"><span className="tag accent">{moduleLabel(d.module)}</span><span className="tag">{d.owner_id===me.profile.id?'Eigener Entwurf':'Fremder Entwurf'}</span><small>{d.object_key} · v{d.version} · {operationLabel[d.operation]}</small>{d.updated_at&&<small>{new Date(d.updated_at).toLocaleString('de-DE')}</small>}</div></div><div className="toolbar"><button disabled={!supported} onClick={()=>open(d)}>Öffnen</button>{me.permissions.includes(d.module+'.publish')&&<button disabled title="Freigabe folgt in Paket C.4">Veröffentlichen</button>}</div></div>;})}{!ready?<p>Entwürfe werden geladen …</p>:!(draftFilter==='own'?mine:draftFilter==='other'?other:drafts).length&&<p className="panel">Keine Entwürfe.</p>}</div></>:c&&allowed(page)&&ready?<>{selected.length>1&&<div className="toolbar compact-tabs">{selected.map(x=><button key={x.name} className={x.name===c.name?'chosen':''} onClick={()=>{if(leave()){guard.current=false;setCollection(x.name);setTarget(null);setVisit(v=>v+1);}}}>{x.label}</button>)}</div>}<ProductionEditor key={c.name+':'+visit} collection={c} me={me} drafts={drafts} refresh={refresh} initialRecord={target?.record} openedDraft={target?.id} onGuard={onGuard}/></>:!ready?<p>Entwürfe werden geladen …</p>:null}</main></div>;
 }

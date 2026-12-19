@@ -2,6 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
+import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -148,6 +149,14 @@ Deno.serve(async (req)=>{
    const source=await github.read(target!,revision);
    if(!source)return json({exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
    let decoded;try{decoded=decodeContent(target!,source.text);}catch{throw new GitHubAppError('content_format');}
+   if(module==='teams'&&key==='teams:single'&&!decoded.content.roster){
+     try{
+       const [adult,youth]=await Promise.all([github.read('assets/data/spielerHerren.json',revision),github.read('assets/data/spielerJugend19.json',revision)]);
+       if(!adult||!youth)throw Error('Missing roster');
+       const rosterSeed=seedRoster(decoded.content,JSON.parse(adult.text),JSON.parse(youth.text),{adult:adult.sha,youth:youth.sha});
+       return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded,rosterSeed});
+     }catch{throw new GitHubAppError('content_format');}
+   }
    return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded});
  }catch(err){
    const failure=readFailure(err);
@@ -163,6 +172,7 @@ Deno.serve(async (req)=>{
  let result;
  if(route==='drafts'){
  if(typeof b.module!=='string'||typeof b.objectKey!=='string'||typeof b.operation!=='string'||(b.baseRevision!=null&&typeof b.baseRevision!=='string')||!b.content||typeof b.content!=='object'||Array.isArray(b.content))return json({error:'Ungültiger Entwurf'},400);
+ if(b.module==='teams'&&b.content.roster!==undefined&&rosterErrors(b.content.roster).length)return json({error:'Ungültige Mannschaftsmeldung: '+rosterErrors(b.content.roster).join(' ')},400);
  result=await client.rpc('cms_save_draft',{p_user:uid,p_module:b.module,p_key:b.objectKey,p_content:b.content,p_operation:b.operation,p_base:b.baseRevision??null,p_version:b.expectedVersion});
  }else{
  if(typeof b.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Ungültige ID'},400);

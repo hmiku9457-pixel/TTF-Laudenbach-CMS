@@ -7,7 +7,7 @@ function accessToken(sequence:number){
  const payload={sub:user.id,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:'00000000-0000-0000-0000-00000000000'+sequence};
  return Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url')+'.test-signature';
 }
-async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false,administrator=false,disabledProfile=false,newsReader=false,newsEditor=false}={}){
+async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false,administrator=false,disabledProfile=false,newsReader=false,newsEditor=false,permissions:customPermissions=undefined}:{mustChange?:boolean;rejectMe?:boolean;hangLogout?:boolean;administrator?:boolean;disabledProfile?:boolean;newsReader?:boolean;newsEditor?:boolean;permissions?:string[]}={}){
  let changed=!mustChange,loginCount=0,logoutCount=0;
  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
  await page.route(origin+'/**',async route=>{
@@ -30,7 +30,7 @@ async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=fal
    if(path==='/functions/v1/cms-api/me'){
      if(disabledProfile)return reply(403,{error:'Konto nicht freigeschaltet'});
      if(rejectMe||(changed&&mustChange&&loginCount===1))return reply(401,{error:'Sitzung beendet'});
-     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:administrator?['users.manage','roles.manage']:newsEditor?['news.read','news.update']:newsReader?['news.read']:[],productionWrites:false});
+     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:customPermissions??(administrator?['users.manage','roles.manage']:newsEditor?['news.read','news.update']:newsReader?['news.read']:[]),productionWrites:false});
    }
    if(path==='/functions/v1/cms-api/change-password'){
      changed=true;
@@ -118,8 +118,8 @@ test('stale admin revision refreshes profile and lets admin confirm deactivation
  });
  await page.goto('/');await login(page);
  await page.getByRole('button',{name:'Benutzer & Rollen',exact:true}).click();
- const row=page.getByRole('row').filter({hasText:'reader@example.invalid'});
- await row.getByRole('button',{name:'Bearbeiten'}).click();
+ const row=page.locator('.workspace-item').filter({hasText:'reader@example.invalid'});
+ await row.click();
  const activeCheckbox=page.getByRole('checkbox',{name:'Konto freigeschaltet'});
  await expect(activeCheckbox).toBeChecked();
  revision=3; // A password change in a different session bumps the revision.
@@ -163,9 +163,9 @@ test('read-only News loads collection, opens first entry, keeps publication disa
    return route.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),headRevision:'a'.repeat(40),content:{title:key==='news:beispiel-eins'?'Beispiel-News eins':'Beispiel-News zwei',summary:'Test-Teaser',sections:[{type:'text',alignment:'left',body:'Testtext'}]},body:''}});
  });
  await page.goto('/');await login(page);
- await page.getByRole('button',{name:'News',exact:true}).click();
+ await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
  await expect(page.getByText('2 Einträge aus GitHub geladen.')).toBeVisible();
- await expect(page.getByLabel('Eintrag',{exact:true})).toHaveValue('beispiel-eins');
+ await expect(page.locator('.workspace-item').filter({hasText:'beispiel-eins'})).toHaveAttribute('aria-pressed','true');
  const first=page.locator('input[value="Beispiel-News eins"]');
  await expect(first).toBeVisible();
  await expect(first).toBeDisabled();
@@ -177,7 +177,7 @@ test('read-only News loads collection, opens first entry, keeps publication disa
  await expect(page.getByText('Lesemodus',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
- await page.getByLabel('Eintrag',{exact:true}).selectOption('beispiel-zwei');
+ await page.locator('.workspace-item').filter({hasText:'beispiel-zwei'}).click();
  await expect.poll(()=>contentCalls).toBe(2);
  await expect(page.locator('input[value="Beispiel-News zwei"]')).toBeVisible();
 });
@@ -206,7 +206,7 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
    return route.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});
  });
  await page.goto('/');await login(page);
- await page.getByRole('button',{name:'News',exact:true}).click();
+ await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
  const titleInput=page.locator('fieldset.content-fields input').first();
  const save=page.getByRole('button',{name:'Entwurf speichern',exact:true});
  const edit=page.getByRole('button',{name:'Entwurf bearbeiten',exact:true});
@@ -224,4 +224,73 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  await expect(titleInput).toHaveValue('Privater Entwurf');await expect(titleInput).toBeDisabled();await expect(save).toBeDisabled();
  await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toBeDisabled();
  expect(postCount).toBe(1);
+});
+
+const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+const sidebar=(page:Page,name:string)=>page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name,exact:true});
+test('collapse navigation, filter draft list and open foreign draft read-only',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['news.read','news.update','news.publish']});
+ const revision='b'.repeat(40);
+ const drafts=[{id:'one',owner_id:user.id,module:'news',object_key:'news:own',operation:'update',version:1,base_revision:revision,content:{title:'Eigener Testentwurf'}},{id:'two',owner_id:'foreign',module:'news',object_key:'news:other',operation:'update',version:2,base_revision:revision,content:{title:'Fremder Testentwurf'}}];
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>r.fulfill({headers:cors,json:{drafts}}));
+ await page.route(origin+'/functions/v1/cms-api/collection?*',r=>r.fulfill({headers:cors,json:{items:['own','other']}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:revision,content:{title:'Live'},body:''}}));
+ await page.goto('/');await login(page);
+ await page.getByRole('button',{name:'Navigation einklappen'}).click();await expect(page.locator('.production-shell')).toHaveClass(/nav-collapsed/);
+ await page.getByRole('button',{name:'Navigation ausklappen'}).click();
+ await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Fremde (1)'}).click();
+ await expect(page.locator('.draft-row')).toHaveCount(1);await expect(page.locator('.draft-row')).toContainText('Fremder Testentwurf');
+ await expect(page.getByRole('button',{name:'Veröffentlichen',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Öffnen',exact:true}).click();
+ await expect(page.locator('input[value="Fremder Testentwurf"]')).toBeDisabled();await expect(page.getByText('Fremder Entwurf · schreibgeschützt')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Entwurf verwerfen'})).toHaveCount(0);
+ await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Eigene (1)'}).click();await page.getByRole('button',{name:'Öffnen',exact:true}).click();
+ await expect(page.locator('input[value="Eigener Testentwurf"]')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toBeEnabled();
+});
+
+test('team editor moves a player, edits QTTR and saves a private draft',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['teams.read','teams.update']});
+ const roster={version:1,sourceRevisions:{adult:'a'.repeat(40),youth:'b'.repeat(40)},teams:[{id:'herren1',name:'Herren 1',captain:'',captainId:null},{id:'herren2',name:'Herren 2',captain:'',captainId:null}],players:[{id:'a',firstName:'Test',lastName:'Spieler',qttr:950,teamId:'herren1'},{id:'b',firstName:'Test',lastName:'Zwei',qttr:1100,teamId:null}]};
+ let saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'c'.repeat(40),content:{},rosterSeed:roster,body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.module).toBe('teams');expect(body.expectedVersion).toBe(0);saved={id:'team-draft',owner_id:user.id,module:'teams',object_key:'teams:single',operation:'update',version:1,base_revision:body.baseRevision,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
+ await page.goto('/');await login(page);await sidebar(page,'Mannschaften').click();
+ const first=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 1'})}),second=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 2'})});
+ await expect(first).toContainText('Test Spieler');await expect(page.getByRole('button',{name:'+ Spieler',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await first.locator('.player-row').dragTo(second.locator('.team-drop'));
+ await expect(second).toContainText('Test Spieler');await expect(first).not.toContainText('Test Spieler');
+ await page.locator('.library-row').filter({hasText:'Test Spieler'}).click();await page.getByLabel('QTTR',{exact:true}).fill('975');
+ await page.getByRole('button',{name:'Entwurf speichern'}).click();
+ await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
+ expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:975});
+ expect(saved.content.roster.players.filter((p:any)=>p.id==='a')).toHaveLength(1);
+ await expect(page.getByLabel('QTTR',{exact:true})).toBeDisabled();
+});
+
+test('navigation live preview changes locally, and list selection remains usable in read mode',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['navigation.read','navigation.update','links.read']});
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>{const key=new URL(r.request().url()).searchParams.get('key');return r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:key==='navigation:single'?{menu:[{target:'home'},{target:'club'}],footer:[{target:'contact'}],copyright:'Verein',show_sponsors:true}:{tt:[{name:'Test',url:'https://example.invalid'}],sports:[],other:[]},body:''}});});
+ await page.goto('/');await login(page);await sidebar(page,'Navigation').click();
+ await expect(page.locator('.preview-menu')).toContainText('Startseite');
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await page.getByLabel('Eigene Beschriftung (optional)').fill('Neue Startseite');
+ await expect(page.locator('.preview-menu')).toContainText('Neue Startseite');
+ await page.locator('.workspace-item').filter({hasText:'Unser Verein'}).click();
+ await expect(page.getByLabel('Ziel',{exact:false}).first()).toHaveValue('club');
+ page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
+ await expect(page.locator('.preview-menu')).toContainText('Startseite');await expect(page.locator('.preview-menu')).not.toContainText('Neue Startseite');
+ await sidebar(page,'Links').click();await expect(page.getByLabel('Bezeichnung')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
+});
+
+test('password reset result appears beside the selected account action and does not submit form',async({page})=>{
+ await mockAuth(page,{mustChange:false,administrator:true});
+ const target='00000000-0000-0000-0000-000000000002',role='00000000-0000-0000-0000-000000000003';
+ await page.route(origin+'/functions/v1/cms-api/administration',r=>r.fulfill({headers:cors,json:{revision:1,permissions:[],roles:[{id:role,code:'reader',name:'Leser',description:'',protected:false,permissions:['news.read'],assignedCount:1}],users:[{id:user.id,email:user.email,confirmed:true},{id:target,email:'reader@example.invalid',confirmed:true}],profiles:[{id:user.id,displayName:'Admin',active:true,roleIds:[role]},{id:target,displayName:'Testleser',active:true,roleIds:[role]}]}}));
+ await page.route(origin+'/functions/v1/cms-api/password-reset',r=>r.fulfill({headers:cors,json:{temporaryPassword:'Synthetic-reset-only!'}}));
+ await page.goto('/');await login(page);await sidebar(page,'Benutzer & Rollen').click();await page.locator('.workspace-item').filter({hasText:'reader@example.invalid'}).click();
+ page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'Passwort zurücksetzen'}).click();
+ await expect(page.locator('.workspace-detail .password-notice').getByLabel('Temporäres Passwort')).toHaveValue('Synthetic-reset-only!');
+ await page.getByRole('button',{name:'Schließen',exact:true}).click();await expect(page.getByLabel('Temporäres Passwort')).toHaveCount(0);
+ await page.getByRole('button',{name:'Rollen',exact:true}).click();await expect(page.locator('.workspace-list')).toContainText('Leser');await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Leser');
 });
