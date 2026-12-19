@@ -1,4 +1,4 @@
--- Requires fixture.sql and bootstrap/schema.sql in an empty test database.
+-- Requires fixture.sql and all versioned migrations in an empty test database.
 \set ON_ERROR_STOP on
 insert into auth.users(id) values ('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002'),('00000000-0000-0000-0000-000000000003'),('00000000-0000-0000-0000-000000000004'),('00000000-0000-0000-0000-000000000005');
 insert into public.profiles(id,active,must_change_password) values
@@ -18,6 +18,7 @@ begin
  if exists(select 1 from pg_tables where schemaname='public' and tablename in ('profiles','drafts','roles','audit_log') and not rowsecurity) then raise exception 'RLS missing'; end if;
  if has_table_privilege('authenticated','public.drafts','SELECT') or has_table_privilege('anon','public.profiles','SELECT') or has_function_privilege('authenticated','public.cms_permissions(uuid)','EXECUTE') then raise exception 'Client can bypass API'; end if;
  if exists(select 1 from storage.buckets where public) then raise exception 'Public bucket'; end if;
+ if has_table_privilege('service_role','public.audit_log','UPDATE') or has_table_privilege('service_role','public.audit_log','DELETE') or has_table_privilege('service_role','public.audit_log','TRUNCATE') then raise exception 'Audit log is mutable by service role'; end if;
 end $$;
 set role service_role;
 do $$
