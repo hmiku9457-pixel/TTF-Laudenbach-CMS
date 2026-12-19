@@ -171,3 +171,11 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 
 ### Stabilisierung 2 – Ergebnis-OCR
 - Bereits in der aktuellen Ergebnisansicht (einschließlich eigener Entwürfe) enthaltene, identisch erkannte Endstände werden in der OCR-Korrekturliste ausgeblendet. Neue, abweichende oder unvollständige Ergebnisse bleiben zur Prüfung sichtbar; bestehende manuelle Korrekturmöglichkeit bleibt erhalten.
+
+## 19.12.2026 – C.4 + E, Stabilisierung 3 vor Paket F
+- Rangliste: Direktlink von einer Begegnung ohne Ergebnis zur richtigen Mannschaft und eindeutig identifizierten Partie im Ergebniseditor (bei Bearbeitungsrecht direkt Eingabe fokussiert). Schutz vor ungespeicherten Änderungen und Modulrechte bleiben bestehen; bei fehlender eindeutiger Zuordnung Hinweis statt falscher Auswahl.
+- Ergebnisse: Fehlende Ergebnisse nach Berliner Kalenderdatum (ab Folgetag) automatisch an Mannschaft und Partie markieren; laufende/kommende Spiele nicht als überfällig markieren. Berücksichtigt den eigenen aktuell bearbeiteten Ergebnisentwurf.
+- Ranglistenentwurf: Änderungsvergleich unabhängig von der JSONB-Objektfeldreihenfolge; Speichervorgang und echte ungespeicherte Eingaben weiterhin geschützt. Analog Sportentwürfe.
+- Entwurfübersicht: kompakte Übersicht aller geänderten Sportdatenzeilen pro Mannschaft mit Feldwerten, bei identischer Quellrevision mit Vorher-/Nachher-Werten. Bei abweichender/unverfügbarer Basis nur Entwurfswerte anzeigen und darauf hinweisen. Berechnete Tabellenfelder bleiben automatisch.
+- Mannschaftsmeldung: ungeklärte Doppelmeldungen namentlich mit ursprünglichen Mannschaften anzeigen, direkte Zuordnung im Dialog inkl. expliziter JES-Auswahl. Keine automatische Auflösung und keine Live-Schreiboperation.
+- Lokaler Produktionsbuild und 29 Node-/Parser-Tests bestanden. Vier zusätzliche Browser-Regressionstests; Ausführung auf GitHub Actions, da lokale Chromium-Binärdatei fehlt. Kein Datenbank- oder Edge-Functions-Deployment erforderlich. Live-Veröffentlichung bleibt gesperrt.

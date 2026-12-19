@@ -366,3 +366,85 @@ test('result OCR hides identical confirmed scores but shows new, different and i
  await expect(page.getByText('Korrektur',{exact:true})).toBeVisible();
  await expect(page.getByText('Prüfung erforderlich',{exact:true})).toBeVisible();
 });
+
+test('ranking jumps to the exact missing result and overdue tags disappear on entry',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['ranking.read','ranking.update','results.read','results.update']});
+ const today=new Date().toLocaleDateString('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',year:'numeric'});
+ const fixture={key:'missing',datum:'2000-12-12',heim:'TTF Laudenbach III',gast:'TSV Beispiel',ergebnis:null,status:'ergebnis-fehlt',teams:[3],editable:false,revision:null,previousPlayers:[]};
+ const past={datum:'Di., 12.12.2000',heim:fixture.heim,gast:fixture.gast,ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const rows=[past,{...past,gast:'TSV Heute',datum:today},{...past,gast:'TSV Zukunft',datum:'Fr., 16.01.2099'},{...past,gast:'TSV Gespielt',ergebnis:'9:2'}];
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren3'?rows:[]}]));
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
+ await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),ranking:{saison:'2026/27',begegnungen:[fixture],spieler:[],standings:[]}}}));
+ await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
+ await page.getByRole('button',{name:/TTF Laudenbach III – TSV Beispiel/}).click();
+ await page.getByRole('button',{name:'Ergebnis erfassen',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Ergebnisse',exact:true})).toBeVisible();
+ const team=page.locator('.workspace-item').filter({hasText:'Herren 3'}),card=page.locator('.result-card.result-target');
+ await expect(team).toHaveAttribute('aria-pressed','true');await expect(team).toContainText('1 Ergebnis fehlt');
+ await expect(card).toContainText('TSV Beispiel');await expect(card).toHaveClass(/result-missing/);
+ await expect(page.locator('.result-missing')).toHaveCount(1);
+ await expect(card.getByRole('textbox')).toBeFocused();
+ await card.getByRole('textbox').fill('9:4');
+ await expect(team).not.toContainText('Ergebnis fehlt');await expect(page.locator('.result-missing')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+});
+
+test('ranking navigation warns for unsaved reports but not after jsonb-reordered save',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['ranking.read','ranking.update']});
+ const players=['Anna Beispiel','Bert Beispiel','Clara Beispiel'];
+ const fixture={key:'fixture-one',datum:'2026-12-12',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:'9:4',status:'fehlt',teams:[1],editable:false,revision:null,previousPlayers:[]};
+ await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),ranking:{saison:'2026/27',begegnungen:[fixture],spieler:players.map(name=>({name,eligible:true})),standings:[]}}}));
+ let saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+  if(r.request().method()==='POST'){const body=r.request().postDataJSON();saved={id:'ranking-draft',owner_id:user.id,module:'ranking',object_key:'ranking:batch',version:1,operation:'update',base_revision:body.baseRevision,content:{...body.content,reports:body.content.reports.map((x:any)=>({key:x.key,players:x.players,revision:x.revision,confirmed:x.confirmed,expectedResult:x.expectedResult}))}};return r.fulfill({headers:cors,json:{draft:saved}});}
+  return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});
+ });
+ await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
+ await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
+ for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
+ await page.getByRole('checkbox',{name:'Tatsächliche vollständige Aufstellung bestätigt'}).check();await page.getByRole('button',{name:'Bericht vormerken'}).click();
+ const warnings:string[]=[];page.on('dialog',d=>{warnings.push(d.message());return d.dismiss();});
+ await sidebar(page,'Übersicht').click();expect(warnings).toHaveLength(1);
+ await expect(page.getByRole('heading',{name:'Ewige Rangliste',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Entwurf speichern'}).click();
+ await expect(page.getByText('Ranglistenentwurf gespeichert.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(warnings).toHaveLength(1);
+});
+
+test('draft review shows compact sport changes with trustworthy previous values',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['results.read','tables.read','schedules.read']});
+ const revision='a'.repeat(40),row={datum:'Sa., 12.12.2026',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const key=JSON.stringify([row.datum,row.heim,row.gast]);
+ const drafts=[
+  {id:'result',module:'results',base_revision:revision,content:{changes:[{team:'Herren1',key,changes:{ergebnis:'9:4'}}]}},
+  {id:'table',module:'tables',base_revision:revision,content:{changes:[{team:'Herren2',key:'TTF Laudenbach II',changes:{siege:'3',spiele:'30:20'}}]}},
+  {id:'schedule',module:'schedules',base_revision:'b'.repeat(40),content:{changes:[{team:'Herren1',key,changes:{datum:'Sa., 19.12.2026',uhrzeit:'19:00'}}]}}
+ ].map(d=>({...d,owner_id:user.id,version:1,operation:'update',object_key:d.module+':batch'}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>r.fulfill({headers:cors,json:{drafts}}));
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>{const module=new URL(r.request().url()).searchParams.get('module');return r.fulfill({headers:cors,json:{head:revision,teams:{Herren1:{rows:[row]},Herren2:{rows:module==='tables'?[{mannschaft:'TTF Laudenbach II',siege:'2',spiele:'21:16'}]:[]}}}});});
+ await page.route(origin+'/functions/v1/cms-api/draft-checks',r=>r.fulfill({headers:cors,json:{checks:drafts.map(d=>({id:d.id,version:1,status:'editing'}))}}));
+ await page.goto('/');await login(page);await sidebar(page,'Entwürfe').click();
+ const summaries=page.locator('.sport-draft-summary');await expect(summaries).toHaveCount(3);
+ await expect(summaries.filter({hasText:'Ergebnis'})).toContainText('— → 9:4');
+ await expect(summaries.filter({hasText:'Spielverhältnis'})).toContainText('21:16 → 30:20');
+ await expect(summaries.filter({hasText:'19:00'})).toContainText('Abweichende Basis');
+ await expect(summaries.filter({hasText:'19:00'})).not.toContainText('18:30');
+});
+
+test('roster import conflict identifies player and permits explicit JES resolution',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['teams.read','teams.update']});
+ const roster={version:1,sourceRevisions:{adult:'a'.repeat(40),youth:'b'.repeat(40)},teams:[{id:'herren1',name:'Herren 1',captain:'',captainId:null},{id:'jugend1',name:'Jugend 1',youth:true,captain:'',captainId:null}],players:[{id:'a',firstName:'Test',lastName:'Spieler',qttr:950,teamId:null,jes:false,importConflict:['herren1','jugend1']}]};
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'c'.repeat(40),content:{},rosterSeed:roster,body:''}}));
+ await page.goto('/');await login(page);await sidebar(page,'Mannschaften').click();
+ const conflict=page.locator('.roster-conflicts');await expect(conflict).toContainText('Test Spieler');await expect(conflict).toContainText('Herren 1 · Jugend 1');
+ await conflict.getByRole('button',{name:'Zuordnung klären'}).click();
+ const dialog=page.getByRole('dialog');await expect(dialog.getByRole('button',{name:'Zuordnung übernehmen'})).toBeDisabled();
+ await dialog.getByLabel('JES (Jugendersatzspieler)').check();
+ await dialog.getByLabel('Mannschaft',{exact:true}).selectOption('jugend1');await dialog.getByLabel('Weitere Mannschaft',{exact:true}).selectOption('herren1');
+ await dialog.getByRole('button',{name:'Zuordnung übernehmen'}).click();
+ await expect(conflict).toHaveCount(0);await expect(page.locator('.team-card').filter({hasText:'Test Spieler (JES)'})).toHaveCount(2);
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+});

@@ -94,3 +94,14 @@
 .ranking-preview-table .rank-delta.negative{color:#a12729;font-weight:650}
 .cms-main .ranking-preview-empty{margin:10px;color:#526370;text-align:center;font-size:.85rem}
 @media(max-width:1100px){.cms-main .ranking-preview{position:static;max-height:65vh}.ranking-preview-table .ranking-pos-col{width:66px}.ranking-preview-table .ranking-games-col{width:115px}}
+
+/* C.4 + E: targeted sport editing and compact review */
+.workspace-tags{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:60%}
+.tag.missing{background:#fff0d3;color:#85500f;border-color:#e5c27e}
+.result-card.result-missing{border-left:4px solid #d38b23;background:#fffdf7}
+.result-card.result-target{outline:2px solid #48856a;outline-offset:1px;scroll-margin:16px}
+.sport-draft-summary{margin-top:8px;display:grid;gap:6px;padding:8px 10px;background:#f6f8f9;border:1px solid var(--border);border-radius:5px;font-size:.82rem}
+.sport-draft-summary>strong{margin:0}.sport-draft-summary small{display:block;color:#526373;font-size:.72rem}
+.sport-summary-team{display:grid;gap:4px}.sport-summary-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-top:1px solid var(--border)}
+.sport-summary-row>span{flex:1;min-width:160px}.sport-summary-values{display:flex;gap:6px;flex-wrap:wrap}.sport-summary-value{padding:3px 6px;background:#fff;border:1px solid var(--border);border-radius:4px;white-space:normal}.sport-summary-value small{display:block}.sport-old-value{color:#60717d}
+.roster-conflicts{display:grid;gap:7px}.roster-conflicts p{margin:0}.roster-conflict-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e4d3a6;padding-top:7px}.roster-conflict-row small{display:block}
