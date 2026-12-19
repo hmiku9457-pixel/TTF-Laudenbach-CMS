@@ -122,3 +122,20 @@ test('older table draft merges other rows and refuses a changed counter in the s
  assert.equal(JSON.parse(p.find(x=>x.path.includes('Herren3')).content).find(x=>x.mannschaft==='B').spiele,'18:5');
  await assert.rejects(planSport(git([{...first,niederlagen:'1',spiele:'13:12'},second]),b,[draft]),/Versionskonflikt/);
 });
+
+test('private media references and temporary URLs cannot escape draft storage',async()=>{
+ const {stagedReferences,detectMime,isPublicMediaPath,publicCatalog,safeFilename}=await import('../supabase/functions/_shared/media.mjs');
+ const id='00000000-0000-0000-0000-000000000123',ref='cms-media:'+id;
+ assert.deepEqual(stagedReferences({image:ref,sections:[{body:'![Foto](<'+ref+'>)'}]}),{ids:[id],invalid:false,has:true});
+ assert.equal(stagedReferences({image:'cms-media:invalid'}).invalid,true);
+ assert.equal(stagedReferences({image:'https://abc.supabase.co/storage/v1/object/sign/draft-media/file?token=redacted'}).invalid,true);
+ await assert.rejects(planDrafts({read:()=>{throw Error('must not read or publish');}},a,[{module:'galleries',object_key:'albums:single',operation:'update',content:{albums:[{images:[ref]}]}}]),/Paket D.4/);
+ assert.equal(detectMime(Uint8Array.from([137,80,78,71,13,10,26,10])), 'image/png');
+ assert.equal(detectMime(new TextEncoder().encode('<svg>bad</svg>')), '');
+ assert.equal(detectMime(new TextEncoder().encode('%PDF-1.6')), 'application/pdf');
+ assert.equal(isPublicMediaPath('assets/images/gallery/Foto 1.jpg'),true);
+ assert.equal(isPublicMediaPath('assets/images/../private.png'),false);
+ assert.equal(isPublicMediaPath('assets/images/a.svg'),false);
+ assert.equal(publicCatalog([{type:'blob',path:'assets/images/a.jpg',size:10},{type:'blob',path:'assets/data/config.json'}]).length,1);
+ assert.equal(safeFilename('../Foto.jpg','image/webp'),'Foto.webp');
+});

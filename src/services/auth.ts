@@ -45,3 +45,10 @@ export async function api(path:string,body?:unknown){
  const r=await fetch(url+'/functions/v1/cms-api/'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+data.session.access_token,apikey:key,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const result=await r.json().catch(()=>({}));if(!r.ok)throw new ApiError(result.error||result.message||'API-Fehler '+r.status,r.status,result);return result;
 }
+
+export async function uploadMediaFile(file:File){
+ if(!supabase)throw Error('Supabase noch nicht konfiguriert');
+ const {data,error}=await supabase.auth.getSession();if(error||!data.session)throw new ApiError('Nicht angemeldet',401);
+ const r=await fetch(url+'/functions/v1/cms-api/media-upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,apikey:key,'Content-Type':file.type},body:file});
+ const result=await r.json().catch(()=>({}));if(!r.ok)throw new ApiError(result.error||result.message||'Upload-Fehler '+r.status,r.status,result);return result;
+}

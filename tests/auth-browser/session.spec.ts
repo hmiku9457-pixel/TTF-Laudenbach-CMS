@@ -526,3 +526,34 @@ test('same-user session refresh preserves current editor and unsaved content whi
  await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
  await expect(page.getByText('Deine Sitzung ist beendet. Bitte melde dich erneut an.')).toBeVisible();
 });
+
+test('D.2 gallery preview, multi-selection and private reference save',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['galleries.read','galleries.update','media.read','media.create']});
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ const photo='/assets/images/gallery/a.jpg',ref='cms-media:00000000-0000-0000-0000-000000000123';
+ const initial={albums:[{id:'one',title:'Testalbum',images:[photo],image_descriptions:[]}]};
+ let saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:[{ref,filename:'Testfoto.jpg',mime_type:'image/jpeg',size_bytes:150,private:true,preview:origin+'/test-photo'},{ref:photo,filename:'a.jpg',mime_type:'image/jpeg',size_bytes:100,private:false}]}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:initial,body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.content.albums[0].images).toEqual([photo,ref]);expect(JSON.stringify(body)).not.toContain('test-photo');saved={id:'00000000-0000-0000-0000-000000000077',module:'galleries',object_key:'albums:single',owner_id:user.id,operation:'update',base_revision:body.baseRevision,version:1,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
+ await page.goto('/');await login(page);await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'Galerien',exact:true}).click();
+ await page.getByRole('button',{name:/Testalbum/}).click();await expect(page.getByRole('button',{name:'+ Fotos hinzufügen'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
+ await page.getByRole('button',{name:'+ Fotos hinzufügen'}).click();await page.getByRole('dialog').getByRole('button',{name:/Testfoto.jpg/}).click();await page.getByRole('button',{name:'Auswahl übernehmen (1)'}).click();
+ await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);
+});
+
+test('D.3 visual editor writes Markdown, shows live preview and preserves read-only mode',async({page})=>{
+ await mockAuth(page,{mustChange:false,newsEditor:true});
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ const source={title:'Visueller Test',sections:[{type:'text',alignment:'left',body:'Vorhandener **Text**'}]};let saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/collection?*',r=>r.fulfill({headers:cors,json:{items:['beispiel'],revision:'a'.repeat(40)}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:source,body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const b=r.request().postDataJSON();expect(b.content.sections[0].body).toContain('Neuer Text');saved={id:'00000000-0000-0000-0000-000000000078',module:'news',object_key:'news:beispiel',owner_id:user.id,operation:'update',base_revision:b.baseRevision,version:1,content:b.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
+ await page.goto('/');await login(page);await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
+ const visual=page.getByRole('textbox',{name:'Visueller Texteditor'});
+ await expect(visual).toHaveAttribute('contenteditable','false');await expect(visual.locator('strong')).toHaveText('Text');
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await expect(visual).toHaveAttribute('contenteditable','true');
+ await visual.fill('Neuer Text');await expect(page.locator('.document-preview')).toContainText('Neuer Text');
+ await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);await expect(visual).toHaveAttribute('contenteditable','false');
+});

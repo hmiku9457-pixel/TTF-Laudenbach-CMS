@@ -1,3 +1,4 @@
+import {MEDIA_LIMIT,stagedReferences,detectMime,extension,safeFilename} from '../_shared/media.mjs';
 // Authenticated CMS API. GitHub credentials remain server-side.
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../_shared/github-app.mjs';
@@ -34,7 +35,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit','media'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready','media-upload'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -76,6 +77,41 @@ Deno.serve(async (req)=>{
    return json({changed:true,signInAgain:true});
  }
  if(profile.must_change_password)return json({error:'Passwortwechsel erforderlich; Administrator kontaktieren'},403);
+ if(route==='media'||route==='media-upload'){
+ const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
+ if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+ const rights=new Set((permissions||[]).map((p:{code:string})=>p.code));
+ if(!rights.has('media.read')||(route==='media-upload'&&!rights.has('media.create')))return json({error:'Keine Medienberechtigung'},403);
+ const storage=client.storage.from('draft-media');
+ if(route==='media'){
+  const {data:rows,error:mediaError}=await client.from('media_uploads').select('id,filename,mime_type,size_bytes,storage_path').eq('owner_id',uid).eq('status','staged').order('created_at',{ascending:false}).limit(1000);
+  if(mediaError)return json({error:'Medien konnten nicht geladen werden'},500);
+  const items:any[]=[];let publicError='';
+  const privateRows=rows||[];
+  const signed=privateRows.length?await storage.createSignedUrls(privateRows.map(r=>r.storage_path),900):{data:[],error:null};
+  if(signed.error)publicError='Private Vorschauen derzeit nicht verfügbar.';
+  const urls=new Map((signed.data||[]).map((r:any)=>[r.path,r.signedUrl]));
+  for(const r of privateRows)items.push({ref:'cms-media:'+r.id,filename:r.filename,mime_type:r.mime_type,size_bytes:r.size_bytes,private:true,preview:urls.get(r.storage_path)||null});
+  try{
+   const github=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:false});
+   items.push(...await github.listMedia(await github.head()));
+  }catch{publicError+=(publicError?' ':'')+'Veröffentlichte Medien konnten nicht geladen werden.';}
+  return json({items,publicError});
+ }
+ const mime=(req.headers.get('content-type')||'').toLowerCase();
+ if(!extension(mime)||!req.body)return json({error:'Nur JPEG, PNG, WebP, GIF und PDF erlaubt.'},400);
+ if(Number(req.headers.get('content-length'))>MEDIA_LIMIT)return json({error:'Maximal 15 MiB pro Datei.'},413);
+ const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>MEDIA_LIMIT){await reader.cancel();return json({error:'Maximal 15 MiB pro Datei.'},413);}chunks.push(value);}}finally{reader.releaseLock();}
+ const bytes=new Uint8Array(total);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+ if(!total||detectMime(bytes)!==mime)return json({error:'Dateiinhalt entspricht nicht dem angegebenen Dateityp.'},400);
+ const id=crypto.randomUUID(),path=uid+'/'+id+'.'+extension(mime),filename=safeFilename(new URL(req.url).searchParams.get('name'),mime);
+ const {error:uploadError}=await storage.upload(path,bytes.buffer,{contentType:mime,upsert:false,cacheControl:'0'});
+ if(uploadError)return json({error:'Datei konnte nicht gespeichert werden.'},502);
+ const {error:insertError}=await client.from('media_uploads').insert({id,owner_id:uid,storage_path:path,filename,mime_type:mime,size_bytes:total,status:'staged'});
+ if(insertError){await storage.remove([path]);return json({error:'Datei konnte nicht registriert werden.'},500);}
+ return json({ref:'cms-media:'+id,filename,mime_type:mime,size_bytes:total,private:true},201);
+ }
  if(route==='administration'||route==='admin-mutate'||route==='account-create'||route==='password-reset'){
  const {data:allowedAdmin,error:adminError}=await client.rpc('cms_admin_allowed',{p_actor:uid});
  if(adminError)return json({error:'Administrationsprüfung fehlgeschlagen'},500);
@@ -321,6 +357,15 @@ Deno.serve(async (req)=>{
  let result;
  if(route==='drafts'){
  if(typeof b.module!=='string'||typeof b.objectKey!=='string'||typeof b.operation!=='string'||(b.baseRevision!=null&&typeof b.baseRevision!=='string')||!b.content||typeof b.content!=='object'||Array.isArray(b.content))return json({error:'Ungültiger Entwurf'},400);
+ const refs=stagedReferences(b.content);
+ if(refs.has&&b.operation!=='delete'){
+  if(refs.invalid||refs.ids.length>200)return json({error:'Ungültige private Medienreferenzen'},400);
+  const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
+  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+  if(!(permissions||[]).some((p:{code:string})=>p.code==='media.read'))return json({error:'Keine Medienberechtigung'},403);
+  const {data:files,error:mediaError}=await client.from('media_uploads').select('id').in('id',refs.ids).eq('owner_id',uid).eq('status','staged');
+  if(mediaError||files?.length!==refs.ids.length)return json({error:'Eine private Mediendatei fehlt oder gehört einem anderen Benutzer.'},400);
+ }
  if(b.module==='teams'&&b.content.roster!==undefined&&rosterErrors(b.content.roster).length)return json({error:'Ungültige Mannschaftsmeldung: '+rosterErrors(b.content.roster).join(' ')},400);
  if(b.importSource!==undefined&&b.importSource!=='screenshot-text')return json({error:'Ungültige Importquelle'},400);
  result=await client.rpc(b.importSource==='screenshot-text'?'cms_save_import_draft':'cms_save_draft',{p_user:uid,p_module:b.module,p_key:b.objectKey,p_content:b.content,p_operation:b.operation,p_base:b.baseRevision??null,p_version:b.expectedVersion});

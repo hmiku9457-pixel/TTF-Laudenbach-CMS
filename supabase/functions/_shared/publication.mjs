@@ -1,3 +1,4 @@
+import {stagedReferences} from './media.mjs';
 import {readRepoRanking,rankingReportIssues} from './ranking-data.mjs';
 import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
@@ -13,6 +14,7 @@ export async function readLiveRanking(head,strict=true){
 export async function planDrafts(github,head,drafts){
  const items=[],derived=[],sport=[];
  for(const d of drafts){
+  if(d.operation!=='delete'&&stagedReferences(d.content).has)throw Error(d.object_key+': Neue private Medien – Veröffentlichung erst mit Paket D.4 möglich.');
   if(['results','tables','schedules'].includes(d.module)){sport.push(d);continue;}
   const path=resolveTarget(d.module,d.object_key);
   const old=await github.read(path,head);

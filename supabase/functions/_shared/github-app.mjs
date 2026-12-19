@@ -1,3 +1,4 @@
+import {publicCatalog} from './media.mjs';
 // Server-only adapter. No active publication endpoint or production credentials.
 // node:crypto works in Node tests and Deno Node compatibility; verify on real Edge runtime.
 import {createPrivateKey,sign} from 'node:crypto';
@@ -91,6 +92,12 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   if(!Array.isArray(r)||r.length>=1000)throw new GitHubAppError('collection');
   return r.filter(f=>f.type==='file'&&/^[a-z0-9][a-z0-9_-]{0,119}\.md$/.test(f.name)).map(f=>f.name.slice(0,-3)).sort();
  }
+ async function listMedia(ref){
+  if(!sha(ref))throw Error("Invalid media revision");
+  const r=await call("/git/trees/"+ref+"?recursive=1","GET",undefined,"collection");
+  if(r.truncated||!Array.isArray(r.tree))throw new GitHubAppError("collection");
+  return publicCatalog(r.tree);
+ }
  async function prepare(plan,expectedHead){
   if(!Array.isArray(plan)||!plan.length||!sha(expectedHead))throw Error('Invalid plan');
   if(await head()!==expectedHead)throw Error('Branch changed before publication');
@@ -137,5 +144,5 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   const date=entries?.[0]?.commit?.committer?.date;
   return typeof date==='string'&&Number.isFinite(Date.parse(date))?date:null;
  }
- return {head,read,listCollection,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
+ return {head,read,listCollection,listMedia,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
 }
