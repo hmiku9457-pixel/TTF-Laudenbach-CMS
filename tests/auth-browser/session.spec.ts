@@ -472,3 +472,15 @@ test('user without audit.read does not see the audit navigation',async({page})=>
  await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();
  await expect(sidebar(page,'Aktivitätenprotokoll')).toHaveCount(0);
 });
+
+test('insecure non-local origin does not offer login or initialize Auth',async({page})=>{
+ let authRequests=0;
+ await page.route(origin+'/**',r=>{authRequests++;return r.abort();});
+ await page.route('http://cms-http-test.invalid/**',async r=>{
+  const u=new URL(r.request().url());const response=await r.fetch({url:'http://127.0.0.1:4174'+u.pathname+u.search});await r.fulfill({response});
+ });
+ await page.goto('http://cms-http-test.invalid/');
+ await expect(page.getByRole('heading',{name:'HTTPS-Verbindung erforderlich'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toHaveCount(0);
+ expect(authRequests).toBe(0);
+});
