@@ -3,6 +3,7 @@ import {parse,stringify} from 'yaml';
 const fixed={
  galleries:{'albums:single':'content/site/albums.json'},
  navigation:{'navigation:single':'content/site/navigation.json'},
+ 'link-management':{'sources:single':'content/site/sources.json'},
  links:{'links:single':'content/site/links.json'},
  teams:{'teams:single':'content/site/teams.json'},
  pages:Object.fromEntries(['club','training','membership','sponsors','documents','newsletter','layouts','settings','legal'].map(n=>[n+':single','content/site/'+n+'.json'])),

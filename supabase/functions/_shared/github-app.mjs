@@ -65,7 +65,7 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
  }
  const sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s);
  function allowedPath(path){
-  return /^(content\/news\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/custom-pages\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/site\/(albums|navigation|links|teams|club|training|membership|sponsors|documents|newsletter|layouts|settings|legal)\.json|content\/(screenshot-import|ranglisten-import)\/aktuell\.json)$/.test(path);
+  return /^assets\/data\/(?:spiele|tabelle)(?:Herren[1-5]|Jugend[12])\.json$/.test(path)||['assets/data/spieleStartseite.json','assets/data/startseiteSpiele.json','content/site/sport-overrides.json','content/site/sources.json','assets/data/spielerHerren.json','assets/data/spielerJugend19.json'].includes(path)||/^(content\/news\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/custom-pages\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/site\/(albums|navigation|links|teams|club|training|membership|sponsors|documents|newsletter|layouts|settings|legal)\.json|content\/(screenshot-import|ranglisten-import)\/aktuell\.json)$/.test(path);
  }
  async function head(){const r=await call('/git/ref/heads/main','GET',undefined,'head');if(!sha(r.object?.sha))throw new GitHubAppError('head');return r.object.sha;}
  async function read(path,ref){

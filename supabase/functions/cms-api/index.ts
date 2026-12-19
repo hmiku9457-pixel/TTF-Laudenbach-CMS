@@ -2,6 +2,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {createGitHubClient,GitHubAppError,readFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
+import {readSport,sportFields} from '../_shared/sport-data.mjs';
+import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
 import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
@@ -29,7 +31,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -130,6 +132,61 @@ Deno.serve(async (req)=>{
  return json(data);
  }
 
+ if(route==='publications'||route==='preview-publication'||route==='publish'){
+ const {data:perms,error:pe}=await client.rpc('cms_permissions',{p_user:uid});
+ if(pe)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+ const rights=new Set<string>((perms||[]).map((p:{code:string})=>p.code));
+ const {data:setting,error:se}=await client.from('cms_settings').select('value').eq('key','production_writes_enabled').single();
+ if(se)return json({error:'Publikationskonfiguration nicht verfügbar'},500);
+ const enabled=setting.value===true;
+ if(route==='publications'){
+   let q=client.from('publication_jobs').select('id,actor_id,state,base_revision,commit_sha,error_code,created_at,updated_at').order('created_at',{ascending:false}).limit(100);
+   if(!rights.has('publications.read'))q=q.eq('actor_id',uid);
+   const {data,error}=await q;if(error)return json({error:'Verlauf konnte nicht geladen werden'},500);
+   // Only exact matching production build marker proves the commit is deployed.
+   let live=null;try{const r=await fetch('https://www.ttf-laudenbach.de/cms-stand.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(r.ok){const m=await r.json();if(m.mode==='production'&&/^[a-f0-9]{40}$/.test(m.commit))live=m;}}catch{/* Unknown live status is not a successful publication. */}
+   return json({enabled,live,jobs:(data||[]).map((j:any)=>({...j,liveVerified:!!live&&j.state==='committed'&&j.commit_sha===live.commit}))});
+ }
+ let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+ if(!Array.isArray(b.items)||b.items.length<1||b.items.length>20||b.items.some((x:any)=>!isUuid(x.id)||!Number.isSafeInteger(x.version)||x.version<1)||new Set(b.items.map((x:any)=>x.id)).size!==b.items.length)return json({error:'Ungültige Entwurfsauswahl'},400);
+ const {data:ds,error:de}=await client.from('drafts').select('*').in('id',b.items.map((x:any)=>x.id));
+ if(de)return json({error:'Entwürfe konnten nicht geladen werden'},500);
+ if(ds.length!==b.items.length||ds.some((d:any)=>!selectionAllowed(d,uid,rights)))return json({error:'Keine Freigabeberechtigung'},403);
+ if(ds.some((d:any)=>!b.items.some((x:any)=>x.id===d.id&&x.version===d.version)))return json({error:'Versionskonflikt'},409);
+ const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
+ if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
+ const config={owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey};
+ const github=createGitHubClient({...config,allowWrites:false});
+ let head,plan;
+ try{head=await github.head();plan=await planDrafts(github,head,ds);await github.prepare(plan,head);}catch(e){return json({error:e instanceof GitHubAppError?readFailure(e).message:String((e as Error).message||'Prüfung fehlgeschlagen')},409);}
+ if(route==='preview-publication')return json({head,enabled,files:plan.map((p:any)=>({path:p.path,operation:p.operation}))});
+ if(!enabled)return json({error:'Live-Veröffentlichung noch gesperrt'},403);
+ if(b.head!==head||!isUuid(b.idempotencyKey))return json({error:'Vorschau veraltet; erneut prüfen'},409);
+ const {data:job,error:je}=await client.rpc('cms_begin_publication',{p_user:uid,p_items:b.items,p_head:head,p_idempotency:b.idempotencyKey});
+ if(je)return json({error:je.code==='42501'?'Keine Freigabe':'Versionskonflikt oder offene Veröffentlichung'},je.code==='42501'?403:409);
+ // Once a job exists, no blind retries. Persist the files before making a repository change.
+ const {error:fe}=await client.from('publication_files').insert(plan.map((p:any)=>({job_id:job,path:p.path,operation:p.operation})));
+ let state='failed',commit=null,code=fe?'files_not_recorded':null;
+ if(!fe){try{
+    const writer=createGitHubClient({...config,allowWrites:true});
+    const result=await writer.commit(plan,head,'CMS: redaktionelle Freigabe '+job);
+    state=result.state;commit=result.candidateCommit;
+ }catch{code='github_write_failed';}}
+ const {data:finished,error:finishError}=await client.rpc('cms_finish_publication',{p_job:job,p_state:state,p_commit:commit,p_error:code});
+ if(finishError||!finished)return json({error:'Veröffentlichungsstatus unklar. Nicht erneut ausführen; Verlauf prüfen.',job},500);
+ return json({job,state,commit});
+ }
+ if(route==='sports'||route==='ranking-data'){
+ const module=route==='ranking-data'?'ranking':new URL(req.url).searchParams.get('module')||'';
+ if(module!=='ranking'&&!Object.hasOwn(sportFields,module))return json({error:'Ungültiges Sportmodul'},400);
+ const {data:perms,error:pe}=await client.rpc('cms_permissions',{p_user:uid});
+ if(pe||!(perms||[]).some((p:{code:string})=>p.code===module+'.read'))return json({error:'Keine Berechtigung'},403);
+ const appId=Deno.env.get('CMS_GITHUB_APP_ID'),installationId=Deno.env.get('CMS_GITHUB_INSTALLATION_ID'),privateKey=Deno.env.get('CMS_GITHUB_PRIVATE_KEY');
+ if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
+ try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey});const head=await git.head();
+ if(module==='ranking'){return json({head,ranking:await readLiveRanking(head,false)});}
+ return json(await readSport(git,head,module));}catch{return json({error:'Sportdaten konnten nicht geladen werden'},502);}
+ }
  if(route==='content'||route==='collection'){
  const urlParams=new URL(req.url).searchParams;
  const module=urlParams.get('module')||'',key=urlParams.get('key')||'';
@@ -149,10 +206,11 @@ Deno.serve(async (req)=>{
    const source=await github.read(target!,revision);
    if(!source)return json({exists:false,baseRevision:null,headRevision:revision,content:{},body:''});
    let decoded;try{decoded=decodeContent(target!,source.text);}catch{throw new GitHubAppError('content_format');}
-   if(module==='teams'&&key==='teams:single'&&!decoded.content.roster){
+   if(module==='teams'&&key==='teams:single'){
      try{
        const [adult,youth]=await Promise.all([github.read('assets/data/spielerHerren.json',revision),github.read('assets/data/spielerJugend19.json',revision)]);
        if(!adult||!youth)throw Error('Missing roster');
+       if(decoded.content.roster){decoded.content.roster.sourceRevisions={adult:adult.sha,youth:youth.sha};return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded});}
        const rosterSeed=seedRoster(decoded.content,JSON.parse(adult.text),JSON.parse(youth.text),{adult:adult.sha,youth:youth.sha});
        return json({exists:true,baseRevision:source.sha,headRevision:revision,...decoded,rosterSeed});
      }catch{throw new GitHubAppError('content_format');}

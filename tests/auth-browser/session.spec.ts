@@ -36,6 +36,7 @@ async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=fal
      changed=true;
      return reply(200,{changed:true,signInAgain:true});
    }
+   if(path==='/functions/v1/cms-api/publications')return reply(200,{enabled:false,jobs:[]});
    if(path==='/functions/v1/cms-api/drafts')return reply(200,{drafts:[]});
    if(path==='/auth/v1/user')return reply(200,user);
    return reply(404,{error:'Unexpected test path '+path});
@@ -175,7 +176,7 @@ test('read-only News loads collection, opens first entry, keeps publication disa
  for(const control of await controls.all())await expect(control).toBeDisabled();
  await expect(page.getByRole('button',{name:'Entwurf bearbeiten',exact:true})).toHaveCount(0);
  await expect(page.getByText('Lesemodus',{exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
  await page.locator('.workspace-item').filter({hasText:'beispiel-zwei'}).click();
  await expect.poll(()=>contentCalls).toBe(2);
@@ -222,14 +223,14 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  await edit.click();await titleInput.fill('Privater Entwurf');await save.click();
  await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
  await expect(titleInput).toHaveValue('Privater Entwurf');await expect(titleInput).toBeDisabled();await expect(save).toBeDisabled();
- await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Veröffentlichen (noch deaktiviert)'})).toHaveCount(0);
  expect(postCount).toBe(1);
 });
 
 const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
 const sidebar=(page:Page,name:string)=>page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name,exact:true});
 test('collapse navigation, filter draft list and open foreign draft read-only',async({page})=>{
- await mockAuth(page,{mustChange:false,permissions:['news.read','news.update','news.publish']});
+ await mockAuth(page,{mustChange:false,permissions:['news.read','news.update','news.publish','news.publish_others']});
  const revision='b'.repeat(40);
  const drafts=[{id:'one',owner_id:user.id,module:'news',object_key:'news:own',operation:'update',version:1,base_revision:revision,content:{title:'Eigener Testentwurf'}},{id:'two',owner_id:'foreign',module:'news',object_key:'news:other',operation:'update',version:2,base_revision:revision,content:{title:'Fremder Testentwurf'}}];
  await page.route(origin+'/functions/v1/cms-api/drafts',r=>r.fulfill({headers:cors,json:{drafts}}));
@@ -240,7 +241,7 @@ test('collapse navigation, filter draft list and open foreign draft read-only',a
  await page.getByRole('button',{name:'Navigation ausklappen'}).click();
  await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Fremde (1)'}).click();
  await expect(page.locator('.draft-row')).toHaveCount(1);await expect(page.locator('.draft-row')).toContainText('Fremder Testentwurf');
- await expect(page.getByRole('button',{name:'Veröffentlichen',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Auswahl prüfen (0)'})).toBeDisabled();
  await page.getByRole('button',{name:'Öffnen',exact:true}).click();
  await expect(page.locator('input[value="Fremder Testentwurf"]')).toBeDisabled();await expect(page.getByText('Fremder Entwurf · schreibgeschützt')).toBeVisible();
  await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Entwurf verwerfen'})).toHaveCount(0);

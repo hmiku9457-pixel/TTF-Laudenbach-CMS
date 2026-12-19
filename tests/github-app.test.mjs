@@ -60,11 +60,11 @@ test('collection listing reads allowed markdown names and ignores unrelated file
  const client=createGitHubClient({...config,fetchImpl});
  assert.deepEqual(await client.listCollection('news',sha('a')),['cms-anderungen-test','training-bei-den-tischtennis-freunden-laudenbach','vierelemente-sponsort-jacken','wochenruckblick']);
 });
-test('only the two fixed roster data files can be read and neither can be published',async()=>{
+test('fixed roster data files are allowed by the migration adapter',async()=>{
  const m=mock(),c=createGitHubClient({...config,fetchImpl:m.fetchImpl,allowWrites:true});
  for(const path of ['assets/data/spielerHerren.json','assets/data/spielerJugend19.json']){
   assert.ok(await c.read(path,sha('a')));
-  await assert.rejects(c.prepare([{...plan[0],path}],sha('a')));
+  assert.ok(await c.prepare([{...plan[0],path}],sha('a')));
  }
  await assert.rejects(c.read('assets/data/other.json',sha('a')));
 });
