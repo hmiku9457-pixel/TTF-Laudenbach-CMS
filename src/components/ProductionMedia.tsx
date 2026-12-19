@@ -21,7 +21,8 @@ export function MediaProvider({permissions,active,children}:{permissions:string[
 export function mediaUrl(ref:string,items:MediaItem[]=[]){
  if(typeof ref!=='string')return '';
  if(ref.startsWith('cms-media:'))return items.find(m=>m.ref===ref)?.preview||'';
- const clean=ref.replace(/^https:\/\/www\.ttf-laudenbach\.de\//,'').replace(/^\//,'');
+ let clean=ref.replace(/^https:\/\/www\.ttf-laudenbach\.de\//,'').replace(/^\//,'');
+ try{clean=decodeURIComponent(clean);}catch{return '';}
  if(!isPublicMediaPath(clean))return '';
  return 'https://www.ttf-laudenbach.de/'+clean.split('/').map(s=>encodeURIComponent(s)).join('/');
 }
@@ -75,15 +76,22 @@ function CatalogGrid({items,selected,onSelect}:{items:MediaItem[];selected:strin
  return <><div className="toolbar"><input aria-label="Medien suchen" placeholder="Medien suchen" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Medienstatus" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Alle Medien</option><option value="private">Meine Uploads</option><option value="published">Veröffentlicht</option></select><span className="muted">{filtered.length} Dateien</span></div>
  <div className="media-grid">{filtered.map(m=><button type="button" className={'media-card '+(selected.includes(m.ref)?'selected':'')} key={m.ref} onClick={()=>onSelect(m.ref)} aria-pressed={selected.includes(m.ref)}><Thumb refPath={m.ref}/><div className="media-caption"><strong title={m.filename}>{m.filename}</strong><small>{size(m.size_bytes)} · {m.private?'Privat':'Live'}</small></div>{selected.includes(m.ref)&&<span className="media-selected">✓</span>}</button>)}</div>{!filtered.length&&<p className="muted">Keine passenden Medien.</p>}</>;
 }
-export function MediaPickerDialog({multiple=false,pdf=false,onClose,onSelect}:{multiple?:boolean;pdf?:boolean;onClose:()=>void;onSelect:(refs:string[])=>void}){
+export function MediaPickerDialog({multiple=false,pdf=false,scope,onClose,onSelect}:{multiple?:boolean;pdf?:boolean;scope?:string;onClose:()=>void;onSelect:(refs:string[])=>void}){
  const c=useMedia(),[selected,setSelected]=useState<string[]>([]);
- const items=c.items.filter(m=>pdf?m.mime_type==='application/pdf':m.mime_type.startsWith('image/'));
- return <Modal title={pdf?'Dokument auswählen':'Bilder auswählen'} onClose={onClose}><MediaUpload onUploaded={refs=>setSelected(prev=>multiple?[...new Set([...prev,...refs])]:refs.slice(-1))}/>{c.loading&&<p role="status">Medien werden geladen …</p>}{c.error&&<p role="alert">{c.error}</p>}<CatalogGrid items={items} selected={selected} onSelect={ref=>setSelected(s=>multiple?s.includes(ref)?s.filter(x=>x!==ref):[...s,ref]:[ref])}/>
+ const items=c.items.filter(m=>{
+  if(pdf)return m.mime_type==='application/pdf';
+  if(!m.mime_type.startsWith('image/'))return false;
+  if(m.private)return true;
+  if(scope==='gallery_images')return m.ref.startsWith('/assets/images/gallery/');
+  if(scope==='site_images')return m.ref.startsWith('/assets/images/site/')&&m.mime_type!=='image/gif';
+  return true;
+ });
+ return <Modal title={pdf?'Dokument auswählen':'Bilder auswählen'} onClose={onClose}>{(scope==='gallery_images'||scope==='site_images')&&<p className="muted">Vorhandene Dateien werden auf die zum Webseitenbereich passenden Pfade eingeschränkt. Neue private Uploads kannst du ebenfalls auswählen.</p>}<MediaUpload onUploaded={refs=>setSelected(prev=>multiple?[...new Set([...prev,...refs])]:refs.slice(-1))}/>{c.loading&&<p role="status">Medien werden geladen …</p>}{c.error&&<p role="alert">{c.error}</p>}<CatalogGrid items={items} selected={selected} onSelect={ref=>setSelected(s=>multiple?s.includes(ref)?s.filter(x=>x!==ref):[...s,ref]:[ref])}/>
  <div className="toolbar media-dialog-footer"><button type="button" className="primary" disabled={!selected.some(r=>items.some(m=>m.ref===r))} onClick={()=>{onSelect(selected.filter(r=>items.some(m=>m.ref===r)));onClose();}}>Auswahl übernehmen ({selected.filter(r=>items.some(m=>m.ref===r)).length})</button></div></Modal>;
 }
-export function MediaField({value,onChange,pdf=false}:{value:string;onChange:(v:string)=>void;pdf?:boolean}){
+export function MediaField({value,onChange,pdf=false,scope}:{value:string;onChange:(v:string)=>void;pdf?:boolean;scope?:string}){
  const c=useMedia(),[open,setOpen]=useState(false);
- return <div className="media-field">{value&&!pdf&&typeof value==='string'&&<Thumb refPath={value}/>}<div><input value={typeof value==='string'?value:''} onChange={e=>onChange(e.target.value)} placeholder="Medienpfad"/>{c.canRead&&<button type="button" onClick={()=>setOpen(true)}>Aus Mediathek wählen</button>}</div>{open&&<MediaPickerDialog pdf={pdf} onClose={()=>setOpen(false)} onSelect={r=>onChange(r[0]||'')}/>}</div>;
+ return <div className="media-field">{value&&!pdf&&typeof value==='string'&&<Thumb refPath={value}/>}<div><input value={typeof value==='string'?value:''} onChange={e=>onChange(e.target.value)} placeholder="Medienpfad"/>{c.canRead&&<button type="button" onClick={()=>setOpen(true)}>Aus Mediathek wählen</button>}</div>{open&&<MediaPickerDialog pdf={pdf} scope={scope} onClose={()=>setOpen(false)} onSelect={r=>onChange(r[0]||'')}/>}</div>;
 }
 export function ProductionMedia(){
  const c=useMedia(),[selected,setSelected]=useState('');

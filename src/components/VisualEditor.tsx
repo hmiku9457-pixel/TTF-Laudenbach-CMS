@@ -13,8 +13,8 @@ function inline(n:Node):string{
  if(!(n instanceof HTMLElement))return '';
  const v=Array.from(n.childNodes).map(inline).join(''),tag=n.tagName;
  if(tag==='BR')return '  \n';
- if(tag==='STRONG'||tag==='B'||n.style.fontWeight==='bold'||Number(n.style.fontWeight)>=600)return v.trim()?'**'+v.trim()+'**':'';
- if(tag==='EM'||tag==='I'||n.style.fontStyle==='italic')return v.trim()?'*'+v.trim()+'*':'';
+ if(tag==='STRONG'||tag==='B'||n.style.fontWeight==='bold'||Number(n.style.fontWeight)>=600)return v.trim()?(v.match(/^\s*/)?.[0]||'')+'**'+v.trim()+'**'+(v.match(/\s*$/)?.[0]||''):v;
+ if(tag==='EM'||tag==='I'||n.style.fontStyle==='italic')return v.trim()?(v.match(/^\s*/)?.[0]||'')+'*'+v.trim()+'*'+(v.match(/\s*$/)?.[0]||''):v;
  if(tag==='DEL'||tag==='S')return '~~'+v+'~~';
  if(tag==='CODE')return '`'+(n.textContent||'').replace(/`/g,'\\`')+'`';
  if(tag==='A'){const href=n.getAttribute('href')||'';return defaultUrlTransform(href)?'['+v+']('+destination(href)+')':v;}

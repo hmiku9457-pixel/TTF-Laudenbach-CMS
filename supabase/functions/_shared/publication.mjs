@@ -1,4 +1,4 @@
-import {stagedReferences} from './media.mjs';
+import {stagedReferences,isPublicMediaPath} from './media.mjs';
 import {readRepoRanking,rankingReportIssues} from './ranking-data.mjs';
 import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
@@ -15,6 +15,13 @@ export async function planDrafts(github,head,drafts){
  const items=[],derived=[],sport=[];
  for(const d of drafts){
   if(d.operation!=='delete'&&stagedReferences(d.content).has)throw Error(d.object_key+': Neue private Medien – Veröffentlichung erst mit Paket D.4 möglich.');
+  if(d.module==='galleries'&&d.operation!=='delete'){
+   for(const a of d.content?.albums||[])for(const image of a.images||[]){
+    const raw=typeof image==='string'?image:image?.src;let path='';
+    try{path=decodeURIComponent(raw||'');}catch{}
+    if(!path.startsWith('/assets/images/gallery/')||!isPublicMediaPath(path.slice(1)))throw Error('Galerien: Bild gehört nicht zum veröffentlichten Galerieordner.');
+   }
+  }
   if(['results','tables','schedules'].includes(d.module)){sport.push(d);continue;}
   const path=resolveTarget(d.module,d.object_key);
   const old=await github.read(path,head);
