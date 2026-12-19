@@ -97,3 +97,9 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Abgelaufene/gesperrte CMS-Sitzungen (`/me` 401/403) werden lokal beendet, ohne Backend-Berechtigungen zu lockern. Neue Browser-Regressionstests mit synthetischen Auth-Antworten (Passwortwechsel, Logout-Fehler, abgelehnte Sitzung, hängende Logout-Anfrage). Keine Änderung der Datenbank oder Nutzerpasswörter.
 
 - Alle drei isolierten Chromium-Regressionstests lokal bestanden (einschließlich erneutem Login nach Passwortwechsel); produktiver Retest durch Administrator offen.
+
+### B.4 – Konfliktbehandlung
+- Administrator bestätigte Kontenerstellung, Erstlogin, Passwortwechsel, Anmeldung, Rollenanzeige und Passwortreset. Die erste Kontosperrung wurde mit HTTP 409 abgewiesen, weil der Passwortwechsel des Testkontos die Verwaltungsrevision in der Zwischenzeit erhöht hatte.
+- Nach manuellem Neuladen ist die Sperrung gespeichert. Produktive Datenbankprüfung: ein gesperrtes Profil, null Berechtigungen und null gültige CMS-Sitzungen für gesperrte Profile. Keine Änderung der Auth-Konten durch diesen Hotfix.
+- Bei HTTP 409 wird jetzt automatisch die aktuelle Verwaltungsrevision geladen und der Konflikt sichtbar erklärt. Keine automatische Wiederholung potenziell veralteter Änderungen; Administrator prüft die aktualisierten Angaben und bestätigt erneut.
+- Fünf isolierte Chromium-Auth-Tests (inkl. Sperrung und Konflikt/erneuter Speicherung), Build und bisherige automatisierte Tests lokal erfolgreich.

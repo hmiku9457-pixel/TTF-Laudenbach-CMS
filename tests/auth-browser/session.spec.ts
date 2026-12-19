@@ -7,7 +7,7 @@ function accessToken(sequence:number){
  const payload={sub:user.id,role:'authenticated',aud:'authenticated',exp:Math.floor(Date.now()/1000)+3600,session_id:'00000000-0000-0000-0000-00000000000'+sequence};
  return Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify(payload)).toString('base64url')+'.test-signature';
 }
-async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false}={}){
+async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=false,administrator=false,disabledProfile=false}={}){
  let changed=!mustChange,loginCount=0,logoutCount=0;
  const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
  await page.route(origin+'/**',async route=>{
@@ -28,8 +28,9 @@ async function mockAuth(page:Page,{mustChange=true,rejectMe=false,hangLogout=fal
      return reply(500,{msg:'Session logout failed'}).catch(()=>{});
    }
    if(path==='/functions/v1/cms-api/me'){
+     if(disabledProfile)return reply(403,{error:'Konto nicht freigeschaltet'});
      if(rejectMe||(changed&&mustChange&&loginCount===1))return reply(401,{error:'Sitzung beendet'});
-     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:[],productionWrites:false});
+     return reply(200,{profile:{id:user.id,display_name:'Testkonto',active:true,must_change_password:!changed},permissions:administrator?['users.manage','roles.manage']:[],productionWrites:false});
    }
    if(path==='/functions/v1/cms-api/change-password'){
      changed=true;
@@ -82,4 +83,55 @@ test('manual logout returns to login even if logout request hangs',async({page})
  await page.getByRole('button',{name:'Abmelden',exact:true}).click();
  await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible({timeout:8000});
  expect(await page.evaluate(key=>localStorage.getItem(key),storageKey)).toBeNull();
+});
+
+test('disabled account cannot enter CMS even with successful Auth login',async({page})=>{
+ await mockAuth(page,{mustChange:false,disabledProfile:true});
+ await page.goto('/');
+ await login(page);
+ await expect(page.getByText('Konto nicht freigeschaltet. Bitte Administrator kontaktieren.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
+ expect(await page.evaluate(key=>localStorage.getItem(key),storageKey)).toBeNull();
+});
+test('stale admin revision refreshes profile and lets admin confirm deactivation again',async({page})=>{
+ await mockAuth(page,{mustChange:false,administrator:true});
+ const target='00000000-0000-0000-0000-000000000002',adminRole='00000000-0000-0000-0000-000000000003',readerRole='00000000-0000-0000-0000-000000000004';
+ let revision=1,active=true;
+ const sent:number[]=[];
+ const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
+ await page.route(origin+'/functions/v1/cms-api/administration',async route=>{
+   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   return route.fulfill({headers:cors,json:{
+     revision,permissions:[],
+     roles:[{id:adminRole,code:'admin',name:'Administrator',description:'',protected:true,permissions:['users.manage','roles.manage'],assignedCount:1},{id:readerRole,code:'reader',name:'Leser',description:'',protected:false,permissions:['news.read'],assignedCount:1}],
+     users:[{id:user.id,email:user.email,confirmed:true,createdAt:user.created_at},{id:target,email:'reader@example.invalid',confirmed:true,createdAt:user.created_at}],
+     profiles:[{id:user.id,displayName:'Testkonto',active:true,mustChangePassword:false,roleIds:[adminRole]},{id:target,displayName:'Testleser',active,mustChangePassword:revision===1,roleIds:[readerRole]}]
+   }});
+ });
+ await page.route(origin+'/functions/v1/cms-api/admin-mutate',async route=>{
+   if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   const body=route.request().postDataJSON();sent.push(body.expectedRevision);
+   if(body.expectedRevision!==revision)return route.fulfill({status:409,headers:cors,json:{error:'Verwaltung wurde verändert. Bitte neu laden.'}});
+   expect(body.command).toBe('user-save');expect(body.payload.id).toBe(target);expect(body.payload.active).toBe(false);
+   active=false;revision++;
+   return route.fulfill({headers:cors,json:{id:target,revision}});
+ });
+ await page.goto('/');await login(page);
+ await page.getByRole('button',{name:'Benutzer & Rollen',exact:true}).click();
+ const row=page.getByRole('row').filter({hasText:'reader@example.invalid'});
+ await row.getByRole('button',{name:'Bearbeiten'}).click();
+ const activeCheckbox=page.getByRole('checkbox',{name:'Konto freigeschaltet'});
+ await expect(activeCheckbox).toBeChecked();
+ revision=3; // A password change in a different session bumps the revision.
+ page.on('dialog',dialog=>dialog.accept());
+ await activeCheckbox.uncheck();
+ await page.getByRole('button',{name:'Profil speichern'}).click();
+ await expect(page.getByRole('alert')).toContainText('Aktueller Stand wurde geladen');
+ await expect(activeCheckbox).toBeChecked();
+ expect(sent).toEqual([1]); // No blind replay of administrative writes.
+ await activeCheckbox.uncheck();
+ await page.getByRole('button',{name:'Profil speichern'}).click();
+ await expect(row).toContainText('Gesperrt');
+ await expect(page.getByText('Änderung gespeichert.')).toBeVisible();
+ expect(sent).toEqual([1,3]);
 });
