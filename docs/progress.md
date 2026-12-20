@@ -223,3 +223,9 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 ## 20.12.2026 – Paket 2.5.3
 - OCR-Spielerimport: orange Warnmarkierung und eindeutiges Label für als neu zugeordnete Spieler, auch wenn sie noch nicht ausgewählt sind. Bei Abgleich mit einem vorhandenen Spieler verschwindet die Markierung.
 - Live-Veröffentlichung: CMS-eigenes Bestätigungsmodal mit geprüfter Entwurfsliste, Anzahl betroffener Dateien und Abbrechen/Escape ohne Übertragung. Auch die Veröffentlichung geprüfter Medienlöschungen nutzt das Modal; bestehende serverseitige Prüfungen und Rollenrechte bleiben unverändert.
+
+## 20.12.2026 – Abschluss Version 1.0.0
+- Fachliche Abnahme durch Administrator nach Paket 2.5.3; kontrollierte Einzel- und Sammelveröffentlichungen sowie Galerie-Test waren zuvor erfolgreich. Keine weiteren verpflichtenden Fachpakete.
+- Abschlussprüfung: produktive Frankfurt-Datenbank gesund, 9 Migrationen, 14 CMS-Tabellen mit RLS und ohne Browserrechte; keine öffentlich ausführbaren CMS-RPCs, alle 3 Speicherbereiche privat. Live-Freigabe bleibt unverändert aktiv.
+- Gezielte Abhängigkeitsupdates und konsistente Versionsanzeige aus package.json; Redaktions-, Betriebs- und technische Dokumentation aktualisiert und Wartungs-/Übergabeleitfaden ergänzt.
+- Release erst nach erfolgreicher CI und bestätigtem CMS-Pages-Deployment desselben Commits. Website-Inhalte unverändert. Zukünftige Verbesserungen sind separat in maintenance.md dokumentiert.

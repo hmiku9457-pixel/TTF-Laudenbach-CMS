@@ -1,14 +1,14 @@
-# Redaktionshandbuch – TTF Laudenbach CMS (v0.4.0)
-Stand: 19.12.2026. Zieladresse: https://cms.ttf-laudenbach.de/ (erst mit gültigem HTTPS-Zertifikat verwenden). Keine GitHub-Anmeldung nötig.
+# Redaktionshandbuch – TTF Laudenbach Content Management System (v1.0.0)
+Stand: 20.12.2026. Adresse: https://cms.ttf-laudenbach.de/. Keine GitHub-Anmeldung nötig.
 ## Einstieg
 - Mit dem administrativ angelegten E-Mail-Konto anmelden. Temporäres Passwort beim ersten Login ersetzen; danach neu anmelden. Nicht weitergeben.
 - Die Übersicht zeigt nur die zugänglichen Bereiche und Betriebsinformationen. Eine fehlende Kennzahl bedeutet nicht automatisch null.
 - Inhalte im Lesemodus ansehen. „Entwurf bearbeiten“ öffnen, Eingaben vor dem Speichern prüfen. Gespeicherte private Entwürfe sind keine Live-Änderungen.
 ## Redaktion
-- News: vorhandenen Eintrag auswählen oder neuen eindeutigen Dateinamen anlegen. Webseiteninhalte, Navigation und Links im jeweiligen Editor anpassen. Navigation hat eine Vorschau.
-- Galerien und Texteditoren: vorhandene Grundfunktionen, die weiterführende Medien-/UI-Überarbeitung folgt in Paket D. Das Alt-CMS bleibt bis zur Abnahme bestehen; nicht parallel am selben Inhalt arbeiten.
+- News: vorhandenen Eintrag auswählen oder neuen eindeutigen Dateinamen anlegen. Optionales Enddatum setzen, damit die Meldung nach dem angegebenen Tag nicht mehr angezeigt wird. Webseiteninhalte, Navigation und Links im jeweiligen Editor anpassen. Navigation hat eine Vorschau.
+- Galerien und Texteditoren: Albumkarten und Bildvorschauen in der Galerie; der visuelle Seiteneditor zeigt die Platzierung von Inhaltsbausteinen. Die private Seitensimulation öffnet einen neuen Tab. Sie entspricht nicht in allen Details dem endgültigen Website-Build. Nicht gleichzeitig im Alt-CMS oder direkt in GitHub am selben Inhalt arbeiten.
 ## Spielbetrieb
-- Mannschaften: Spieler hinzufügen/bearbeiten, QTTR manuell erfassen und zuordnen. Doppelte Alt-Meldungen explizit klären. JES erlaubt je eine Jugend- und Herrenmannschaft. Keine neuen öffentlichen Mannschaftsseiten ohne separate Migration.
+- Mannschaften: Spieler hinzufügen/bearbeiten, QTTR manuell erfassen und per Drag & Drop zuordnen. Im Tab Spielerstamm alle Spalten sortieren und bearbeiten; OCR importiert QTTR-Werte und markiert neue Spieler orange. Zuordnung, Name und QTTR vor Übernahme prüfen, neue Spieler werden ohne Mannschaft angelegt. Inaktiv blendet Spieler standardmäßig in der CMS-Mannschaftsansicht aus; Suche oder Checkbox zeigt sie wieder. Bestehende Mannschaftsmeldungen und öffentliche Zuordnung bleiben unverändert. Spieler nur löschen, wenn die Auswirkungen auf die Zuordnung geprüft sind. Doppelte Alt-Meldungen explizit klären. JES erlaubt je eine Jugend- und Herrenmannschaft. Keine neuen öffentlichen Mannschaftsseiten ohne separate Migration.
 - Ergebnisse: fehlende Ergebnisse ab dem Folgetag sind gekennzeichnet. Screenshot-Import öffnen, Bild oder Text einlesen, Zuordnung/Werte korrigieren, geprüfte Werte übernehmen und speichern. Unveränderte Ergebnisse werden ausgeblendet.
 - Tabellen: S/U/N und Spielverhältnis bearbeiten; Rang, Partien, Differenz und Punkte werden berechnet.
 - Spielpläne: geänderte Termine kontrollieren (unveränderte werden beim OCR ausgeblendet); Terminänderungen bereits gespielter Spiele separat klären.
@@ -21,9 +21,9 @@ Stand: 19.12.2026. Zieladresse: https://cms.ttf-laudenbach.de/ (erst mit gültig
 4. Erst bei aktivierter produktiver Freigabe und nach ausdrücklicher Bestätigung veröffentlichen.
 5. „Commit erstellt“ ist noch keine Live-Bestätigung. Verlauf aktualisieren und die Vereinswebseite kontrollieren. Bei unklarem Status nicht erneut klicken, sondern Administrator informieren.
 ## Abmeldung
-Ungespeicherte Eingaben werden beim Seitenwechsel gemeldet. Vor dem Verlassen speichern oder bewusst verwerfen; am gemeinsam genutzten Gerät abmelden.
+Ungespeicherte Eingaben werden beim Wechsel innerhalb des CMS mit einer Änderungsliste angezeigt. Beim Schließen oder Neuladen des Browser-Tabs bleibt die native Browserwarnung erhalten. Vor dem Verlassen speichern oder bewusst verwerfen; am gemeinsam genutzten Gerät abmelden.
 
-## Medien und Galerien – Paket D.4
-- Bilder/PDFs in der Mediathek oder im Editor hochladen und einem Inhaltsentwurf zuordnen. Standardmäßig komprimierte Bilder, alternativ Original; Dateien bleiben privat bis zur bestätigten Freigabe. Inaktive Galerien behalten Inhalte und Bilder; das Deaktivieren allein macht Dateien nicht öffentlich unzugänglich.
-- Entwurf speichern, zur Freigabe bereitstellen und im Entwurfsbereich veröffentlichen. Die Vorschau zeigt automatisch die neu anzulegenden Mediendateien; sie sind Teil desselben Git-Commits. Fremde Entwurfsbilder können berechtigte Prüfer im schreibgeschützten Entwurf ansehen (nicht in der eigenen Mediathek). Rechte für das jeweilige Inhaltsmodul und Medienfreigabe sind nötig. Große Galerien bei Überschreiten von 30 Dateien/30 MiB in mehreren Veröffentlichungen übertragen.
+## Medien und Galerien
+- Bilder/PDFs in der Mediathek oder im Editor hochladen und einem Inhaltsentwurf zuordnen. Standardmäßig komprimierte Bilder, alternativ Original; Dateien bleiben privat bis zur bestätigten Freigabe. Ein Album kann aktiviert, deaktiviert oder zur Entfernung vorgemerkt werden. Inaktive Galerien behalten Inhalte und Bilder; das Deaktivieren allein macht Dateien nicht öffentlich unzugänglich.
+- Entwurf speichern, zur Freigabe bereitstellen und im Entwurfsbereich veröffentlichen. Die Vorschau zeigt automatisch die neu anzulegenden Mediendateien; sie sind Teil desselben Git-Commits. Fremde Entwurfsbilder können berechtigte Prüfer im schreibgeschützten Entwurf ansehen (nicht in der eigenen Mediathek). Rechte für das jeweilige Inhaltsmodul und Medienfreigabe sind nötig. Noch nicht veröffentlichte eigene Uploads können nach Entfernung aus sämtlichen gespeicherten Entwürfen aus der Mediathek gelöscht werden. Große Galerien bei Überschreiten von 30 Dateien/30 MiB in mehreren Veröffentlichungen übertragen.
 - Öffentliches Bild entfernen: aus sämtlichen aktiven und inaktiven Alben/anderen Inhalten entfernen, diese Inhaltsänderungen zuerst veröffentlichen. Im Album „Aus Album entfernen & Löschung vormerken“ nutzen (nur aktuelle Albumzuordnung; Entwurf speichern und veröffentlichen), oder Bild in der Mediathek vormerken. Unter Entwürfe → Vorgemerkte Medienlöschungen mit passenden Rechten „Löschung prüfen“, dann „Löschung veröffentlichen“ ausdrücklich bestätigen. Bereits vorgemerkte Dateien erscheinen dort ebenfalls. Abhängige Entwürfe, geänderte Dateien oder unvollständige Prüfungen sperren die Löschung. Verlauf/Live-Stand ansehen. Git-Historie und externe Kopien bleiben davon unberührt.

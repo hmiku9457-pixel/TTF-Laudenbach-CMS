@@ -1,6 +1,6 @@
 import {MEDIA_LIMIT,stagedReferences,detectMime,extension,safeFilename,isPublicMediaPath,containsMediaReference} from '../_shared/media.mjs';
 // Authenticated CMS API. GitHub credentials remain server-side.
-import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { createClient } from 'npm:@supabase/supabase-js@2.50.0';
 import {createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../_shared/github-app.mjs';
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 import {readSport,sportFields,verifySportBase} from '../_shared/sport-data.mjs';

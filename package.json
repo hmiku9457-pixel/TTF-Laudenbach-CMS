@@ -1,6 +1,6 @@
 {
   "name": "ttf-laudenbach-cms",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.49.4",
+    "@supabase/supabase-js": "2.50.0",
     "@tesseract.js-data/deu": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
     "react": "19.0.0",
@@ -22,13 +22,13 @@
     "remark-gfm": "4.0.1",
     "tesseract.js": "5.1.1",
     "tesseract.js-core": "5.1.1",
-    "yaml": "2.8.2"
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
     "@types/react": "19.0.12",
     "@types/react-dom": "19.0.4",
     "typescript": "5.8.3",
-    "vite": "6.4.1"
+    "vite": "6.4.6"
   }
 }
