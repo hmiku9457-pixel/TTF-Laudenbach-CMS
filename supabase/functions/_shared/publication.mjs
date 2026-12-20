@@ -1,5 +1,6 @@
 import {validateGalleryManifest} from './gallery.mjs';
 import {stagedReferences} from './media.mjs';
+import {MAX_PUBLICATION_BYTES,MAX_PUBLICATION_MEDIA} from './media-publication.mjs';
 import {readRepoRanking,rankingReportIssues} from './ranking-data.mjs';
 import {validateEditorial} from './editorial-validation.mjs';
 import {planSport} from './sport-data.mjs';
@@ -12,10 +13,15 @@ export async function readLiveRanking(head,strict=true){
  const [marker,data]=await Promise.all([get('cms-stand.json'),get('assets/data/ranglistenImportStatus.json')]);
  if(marker.mode!=='production'||(strict&&marker.commit!==head)||data.schemaVersion!==1)throw Error('Vereinswebseite und GitHub sind nicht auf demselben Stand.');return data;
 }
-export async function planDrafts(github,head,drafts){
- const items=[],derived=[],sport=[];
- for(const d of drafts){
-  if(d.operation!=='delete'&&stagedReferences(d.content).has)throw Error(d.object_key+': Neue private Medien – Veröffentlichung erst mit Paket D.4 möglich.');
+export async function planDrafts(github,head,drafts,resolveMedia){
+ const items=[],derived=[],sport=[],media=new Map();
+ for(const initial of drafts){
+  let d=initial;
+  if(d.operation!=='delete'&&stagedReferences(d.content).has){
+   if(!resolveMedia)throw Error(d.object_key+': Private Medien benötigen eine Medienprüfung.');
+   const result=await resolveMedia(d);d=result.draft;
+   for(const f of result.files){const old=media.get(f.path);if(old&&old.blobSha!==f.blobSha)throw Error('Medienkonflikt: '+f.path);media.set(f.path,f);}
+  }
   if(d.module==='galleries'&&d.operation!=='delete')validateGalleryManifest(d.content);
   if(['results','tables','schedules'].includes(d.module)){sport.push(d);continue;}
   const path=resolveTarget(d.module,d.object_key);
@@ -49,5 +55,6 @@ export async function planDrafts(github,head,drafts){
   }
   items.push({module:d.module,objectKey:d.object_key,operation:d.operation,content:d.content,baseRevision:d.base_revision,currentRevision:old?.sha??null,body:old?decodeContent(path,old.text).body:''});
  }
- const plan=[...makeDryRunPlan(items),...derived,...(sport.length?await planSport(github,head,sport.sort((a,b)=>Number(a.module==='schedules')-Number(b.module==='schedules'))):[])];if(new Set(plan.map(p=>p.path)).size!==plan.length)throw Error('Überlappende Veröffentlichungsdateien.');return plan;
+ if(media.size>MAX_PUBLICATION_MEDIA||[...media.values()].reduce((sum,f)=>sum+f.content.byteLength,0)>MAX_PUBLICATION_BYTES)throw Error('Medienpaket zu groß (maximal 30 Dateien / 30 MiB).');
+ const plan=[...makeDryRunPlan(items),...derived,...media.values(),...(sport.length?await planSport(github,head,sport.sort((a,b)=>Number(a.module==='schedules')-Number(b.module==='schedules'))):[])];if(new Set(plan.map(p=>p.path)).size!==plan.length)throw Error('Überlappende Veröffentlichungsdateien.');return plan;
 }

@@ -1,4 +1,5 @@
-import {publicCatalog,containsMediaReference,isPublicMediaPath} from './media.mjs';
+import {publicCatalog,containsMediaReference,isPublicMediaPath,MEDIA_LIMIT} from './media.mjs';
+import {isManagedMediaPath,gitBlobSha} from './media-publication.mjs';
 // Server-only adapter. No active publication endpoint or production credentials.
 // node:crypto works in Node tests and Deno Node compatibility; verify on real Edge runtime.
 import {createPrivateKey,sign} from 'node:crypto';
@@ -103,12 +104,12 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   const r=await call('/git/trees/'+headRevision+'?recursive=1','GET',undefined,'collection');
   if(r.truncated||!Array.isArray(r.tree))throw new GitHubAppError('collection');
   // Scan authored text and static routes, not generated bundles or binary content.
-  const relevant=r.tree.filter(x=>x.type==='blob'&&(/^(content\/(site|news|custom-pages)\/.*\.(json|md)$)/i.test(x.path)||/^(index\.html|(?:pages|components|templates)\/.*\.html|assets\/(?:css|js)\/.*\.(css|js|mjs))$/i.test(x.path)));
-  const files=relevant.filter(x=>sha(x.sha)&&Number(x.size)<=524288).slice(0,160);
+  const relevant=r.tree.filter(x=>x.type==='blob'&&(/^(content\/(site|news|custom-pages)\/.*\.(json|md)$)/i.test(x.path)||/^(?:index\.html|404\.html|\.pages\.yml|(?:pages|components|templates)\/.*\.html|assets\/(?:css|js|python|data)\/.*\.(css|js|mjs|py|json))$/i.test(x.path))&&!['assets/data/gallerie.json','assets/data/news.json'].includes(x.path));
+  const files=relevant.filter(x=>sha(x.sha)&&Number(x.size)<=2097152).slice(0,220);
   const hits=[];let complete=files.length===relevant.length;
   for(let i=0;i<files.length;i+=8){
    await Promise.all(files.slice(i,i+8).map(async f=>{
-    try{const b=await call('/git/blobs/'+f.sha,'GET',undefined,'read');if(b.encoding!=='base64'||typeof b.content!=='string')throw Error('Invalid source');if(containsMediaReference(Buffer.from(b.content,'base64').toString('utf8'),ref))hits.push(f.path);}
+    try{const b=await call('/git/blobs/'+f.sha,'GET',undefined,'read');if(b.encoding!=='base64'||typeof b.content!=='string')throw Error('Invalid source');const source=Buffer.from(b.content,'base64').toString('utf8');if(f.path.startsWith('pages/news/')&&source.startsWith('<!-- AUTO-GENERATED NEWS PAGE: DO NOT EDIT -->'))return;if(containsMediaReference(source,ref))hits.push(f.path);}
     catch{complete=false;}
    }));
   }
@@ -117,8 +118,15 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
  async function prepare(plan,expectedHead){
   if(!Array.isArray(plan)||!plan.length||!sha(expectedHead))throw Error('Invalid plan');
   if(await head()!==expectedHead)throw Error('Branch changed before publication');
-  const seen=new Set();
+  const seen=new Set();let media;
   for(const p of plan){
+   if(p.binary===true||p.mediaDeletion===true){
+    if(seen.has(p.path)||!isPublicMediaPath(p.path))throw Error('Invalid media publication file');
+    media??=await listMedia(expectedHead);const current=media.find(m=>m.ref==='/'+p.path);
+    if(p.binary===true){if(p.mediaDeletion||p.operation!=='create'||!isManagedMediaPath(p.path)||p.baseRevision!==null||current||!(p.content instanceof Uint8Array)||p.content.byteLength<1||p.content.byteLength>MEDIA_LIMIT||gitBlobSha(p.content)!==p.blobSha)throw Error('Media revision or binary invalid');}
+    else if(p.operation!=='delete'||p.content!==null||!sha(p.baseRevision)||current?.blob_sha!==p.baseRevision)throw Error('Media revision changed');
+    seen.add(p.path);continue;
+   }
    if(!allowedPath(p.path)||seen.has(p.path)||!['create','update','delete'].includes(p.operation)||p.operation!=='delete'&&typeof p.content!=='string')throw Error('Invalid publication file');
    if(p.operation==='delete'&&!/^content\/(news|custom-pages)\//.test(p.path))throw Error('Singleton deletion denied');
    seen.add(p.path);const current=await read(p.path,expectedHead);
@@ -137,7 +145,7 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   for(const p of plan){
    if(p.operation==='delete'){tree.push({path:p.path,mode:'100644',type:'blob',sha:null});continue;}
    const b=await call('/git/blobs','POST',{content:Buffer.from(p.content).toString('base64'),encoding:'base64'},'blob');
-   if(!sha(b.sha))throw new GitHubAppError('blob');
+   if(!sha(b.sha)||p.binary===true&&b.sha!==p.blobSha)throw new GitHubAppError('blob');
    tree.push({path:p.path,mode:'100644',type:'blob',sha:b.sha});
   }
   const t=await call('/git/trees','POST',{base_tree:old.tree.sha,tree},'tree');if(!sha(t.sha))throw new GitHubAppError('tree');

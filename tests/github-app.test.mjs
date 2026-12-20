@@ -78,3 +78,22 @@ test('write preflight only requests scoped token and rejects missing Contents wr
  const denied=createGitHubClient({...config,allowWrites:true,fetchImpl:async()=>({ok:false,status:422,json:async()=>({secret:'never-show-body'})})});
  await assert.rejects(denied.checkWriteAccess(),e=>{const f=writeFailure(e);assert.equal(f.code,'github_installation_token_422');assert.ok(!JSON.stringify(f).includes('never-show-body'));return true;});
 });
+
+test('D.4 binary files are base64 encoded into the same non-force Git commit, public media deletion uses exact blob revision',async()=>{
+ const {gitBlobSha}=await import('../supabase/functions/_shared/media-publication.mjs');
+ const bytes=Uint8Array.of(255,216,255,42),path='assets/images/gallery/cms/00000000-0000-0000-0000-000000000123-foto.jpg',old='assets/images/gallery/old.jpg';
+ const m=mock();const fetchImpl=async(url,opt)=>{
+  const p=new URL(url).pathname;
+  if(p.includes('/git/trees/')&&opt.method==='GET')return {ok:true,json:async()=>({tree:[{type:'blob',path:old,sha:sha('b'),size:30}],truncated:false})};
+  if(p.endsWith('/git/blobs')&&opt.method==='POST'){
+   const body=JSON.parse(opt.body);if(body.content===Buffer.from(bytes).toString('base64')){m.calls.push({p,m:opt.method,body});return {ok:true,json:async()=>({sha:gitBlobSha(bytes)})};}
+  }
+  return m.fetchImpl(url,opt);
+ };
+ const c=createGitHubClient({...config,fetchImpl,allowWrites:true});
+ const binary={path,operation:'create',content:bytes,binary:true,baseRevision:null,blobSha:gitBlobSha(bytes)},deletion={path:old,operation:'delete',content:null,mediaDeletion:true,baseRevision:sha('b')};
+ await assert.rejects(c.prepare([{...binary,path:'.github/workflows/test.yml'}],sha('a')));
+ await assert.rejects(c.prepare([{...deletion,baseRevision:sha('c')}],sha('a')));
+ const r=await c.commit([...plan,binary,deletion],sha('a'),'D4 test');assert.equal(r.state,'committed');
+ const tree=m.calls.find(x=>x.p.endsWith('/git/trees')&&x.m==='POST').body.tree;assert.ok(tree.some(x=>x.path===path&&x.sha===gitBlobSha(bytes)));assert.ok(tree.some(x=>x.path===old&&x.sha===null));assert.equal(m.calls.find(x=>x.m==='PATCH').body.force,false);
+});

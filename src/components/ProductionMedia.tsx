@@ -2,7 +2,7 @@ import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
 import {api,uploadMediaFile} from '../services/auth';
 import {MEDIA_LIMIT,isPublicMediaPath} from '../../supabase/functions/_shared/media.mjs';
 
-export type MediaItem={ref:string;filename:string;mime_type:string;size_bytes:number;private:boolean;preview?:string|null;marked?:boolean;markedByMe?:boolean;markStale?:boolean;removalPending?:boolean};
+export type MediaItem={ref:string;filename:string;mime_type:string;size_bytes:number;private:boolean;preview?:string|null;marked?:boolean;markedByMe?:boolean;markStale?:boolean;removalPending?:boolean;reviewOnly?:boolean;canReleaseDeletion?:boolean};
 type Catalog={items:MediaItem[];loading:boolean;error:string;canRead:boolean;canUpload:boolean;canMark:boolean;canRemove:boolean;reload:()=>Promise<void>};
 const MediaContext=createContext<Catalog>({items:[],loading:false,error:'',canRead:false,canUpload:false,canMark:false,canRemove:false,reload:async()=>{}});
 export const useMedia=()=>useContext(MediaContext);
@@ -17,6 +17,13 @@ export function MediaProvider({permissions,active,children}:{permissions:string[
  }
  useEffect(()=>{if(!active||!canRead)return;void reload();const timer=window.setInterval(()=>void reload(),12*60*1000);return()=>{window.clearInterval(timer);request.current++;};},[active,canRead]);
  return <MediaContext.Provider value={{items,loading,error,canRead,canUpload,canMark,canRemove,reload}}>{children}</MediaContext.Provider>;
+}
+// A reviewer's signed previews are scoped to this one opened draft, never to the media picker/catalog.
+export function DraftMediaPreview({draftId,children}:{draftId?:string;children:React.ReactNode}){
+ const catalog=useMedia(),[loaded,setLoaded]=useState<{id:string;items:MediaItem[]}|null>(null),[error,setError]=useState('');
+ useEffect(()=>{setLoaded(null);setError('');if(!draftId||!catalog.canRead)return;let alive=true;const fetchItems=()=>api('media-draft-preview?draftId='+encodeURIComponent(draftId)).then(r=>{if(alive)setLoaded({id:draftId,items:r.items||[]});}).catch(e=>{if(alive)setError(e.message);});void fetchItems();const timer=window.setInterval(fetchItems,12*60*1000);return()=>{alive=false;window.clearInterval(timer);};},[draftId,catalog.canRead]);
+ const items=loaded&&loaded.id===draftId?[...catalog.items,...loaded.items.filter(x=>!catalog.items.some(m=>m.ref===x.ref))]:catalog.items;
+ return <MediaContext.Provider value={{...catalog,items}}>{draftId&&error&&<p role="alert" className="notice">{error}</p>}{children}</MediaContext.Provider>;
 }
 export function mediaUrl(ref:string,items:MediaItem[]=[]){
  if(typeof ref!=='string')return '';
@@ -79,7 +86,7 @@ function CatalogGrid({items,selected,onSelect}:{items:MediaItem[];selected:strin
 export function MediaPickerDialog({multiple=false,pdf=false,scope,onClose,onSelect}:{multiple?:boolean;pdf?:boolean;scope?:string;onClose:()=>void;onSelect:(refs:string[])=>void}){
  const c=useMedia(),[selected,setSelected]=useState<string[]>([]);
  const items=c.items.filter(m=>{
-  if(m.removalPending)return false;
+  if(m.removalPending||m.reviewOnly)return false;
   if(pdf)return m.mime_type==='application/pdf';
   if(!m.mime_type.startsWith('image/'))return false;
   if(m.private)return true;
@@ -97,14 +104,18 @@ export function MediaField({value,onChange,pdf=false,scope}:{value:string;onChan
 type Usage={ownDrafts:{module:string;key:string}[];otherDraftCount:number;draftScanComplete:boolean;locations:string[];publicScanComplete:boolean};
 export function MediaActions({refPath,localReferences=false,onRemoved}:{refPath:string;localReferences?:boolean;onRemoved?:()=>void}){
  const c=useMedia(),item=c.items.find(i=>i.ref===refPath);
- const [usage,setUsage]=useState<Usage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- useEffect(()=>{setUsage(null);setError('');setMessage('');},[refPath]);
- if(!item||!c.canRead)return null;
+ const [usage,setUsage]=useState<Usage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[release,setRelease]=useState<any>(null);
+ useEffect(()=>{setUsage(null);setError('');setMessage('');setRelease(null);},[refPath]);
+ if(!item||!c.canRead||item.reviewOnly)return null;
  const check=async()=>{setBusy(true);setError('');try{setUsage(await api('media-usage?ref='+encodeURIComponent(refPath)));}catch(e){setError(String(e));}finally{setBusy(false);}};
- const mark=async()=>{if(!c.canMark)return;setBusy(true);setError('');try{await api('media-mark',{ref:refPath,mark:!item.markedByMe});await c.reload();setMessage(item.markedByMe?'Eigene Vormerkung aufgehoben.':'Löschvormerkung gespeichert. Die öffentliche Datei bleibt bis D.4 erhalten.');}catch(e){setError(String(e));}finally{setBusy(false);}};
+ const mark=async()=>{if(!c.canMark)return;setBusy(true);setError('');setRelease(null);try{await api('media-mark',{ref:refPath,mark:!item.markedByMe});await c.reload();setMessage(item.markedByMe?'Eigene Vormerkung aufgehoben.':'Löschvormerkung gespeichert. Die öffentliche Datei bleibt bis zur gesonderten Freigabe erhalten.');}catch(e){setError(String(e));}finally{setBusy(false);}};
  const remove=async()=>{if(!c.canRemove||localReferences)return;if(!window.confirm('Privaten Upload endgültig entfernen? Gespeicherte Entwürfe werden zuvor geprüft.'))return;setBusy(true);setError('');try{await api('media-remove',{ref:refPath});await c.reload();onRemoved?.();}catch(e){setError(String(e));await c.reload();}finally{setBusy(false);}};
- return <div className="media-actions-panel"><div className="toolbar"><button type="button" disabled={busy} onClick={check}>Verwendungen prüfen</button>{!item.private&&c.canMark&&<button type="button" disabled={busy} onClick={mark}>{item.markedByMe?'Löschvormerkung aufheben':'Zur Löschung vormerken'}</button>}{item.private&&c.canRemove&&<button type="button" className="danger-outline" disabled={busy||localReferences} onClick={remove}>{item.removalPending?'Entfernung erneut versuchen':'Privaten Upload entfernen'}</button>}</div>
- {item.marked&&<p className="notice">Zur Löschung vorgemerkt{item.markStale?' · Datei wurde seit der Vormerkung geändert':''}. Eine endgültige Löschung erfolgt erst in D.4 nach erneuter Prüfung und Freigabe.</p>}
+ const previewDeletion=async()=>{if(!item.canReleaseDeletion||localReferences)return;setBusy(true);setError('');setMessage('');setRelease(null);try{const result=await api('media-delete-preview',{ref:refPath});setRelease(result);}catch(e){setError(String(e));}finally{setBusy(false);}};
+ const publishDeletion=async()=>{if(!release?.enabled||release.ref!==refPath||localReferences||!window.confirm('Diese öffentliche Datei endgültig aus der aktuellen Vereinswebsite entfernen? Der bisherige Git-Verlauf bleibt erhalten.'))return;setBusy(true);setError('');try{const r=await api('media-delete-publish',{ref:refPath,head:release.head,markOwner:release.markOwner,blobSha:release.blobSha,idempotencyKey:crypto.randomUUID()});setRelease(null);await c.reload();if(r.state==='committed'){setMessage('Lösch-Commit erstellt. Live-Deployment noch nicht bestätigt.');onRemoved?.();}else setMessage('Status: '+r.state+' – Verlauf prüfen.');}catch(e){setError(String(e));setRelease(null);}finally{setBusy(false);}};
+ return <div className="media-actions-panel"><div className="toolbar"><button type="button" disabled={busy} onClick={check}>Verwendungen prüfen</button>{!item.private&&c.canMark&&<button type="button" disabled={busy} onClick={mark}>{item.markedByMe?'Löschvormerkung aufheben':'Zur Löschung vormerken'}</button>}{!item.private&&item.canReleaseDeletion&&<button type="button" disabled={busy||localReferences} className="danger-outline" onClick={previewDeletion}>Löschung prüfen</button>}{item.private&&c.canRemove&&<button type="button" className="danger-outline" disabled={busy||localReferences} onClick={remove}>{item.removalPending?'Entfernung erneut versuchen':'Privaten Upload entfernen'}</button>}</div>
+ {item.marked&&<p className="notice">Zur Löschung vorgemerkt{item.markStale?' · Datei wurde seit der Vormerkung geändert':''}. Eine endgültige Löschung erfordert eine erneute Verwendungsprüfung und eine gesonderte Freigabe.</p>}
+ {release&&<div className="panel"><strong>Löschung geprüft</strong><p>Keine bekannten Verwendungen. Geprüfter Git-Stand: {release.head.slice(0,7)}</p><p>{release.ref}</p><button type="button" className="danger-outline" disabled={busy||!release.enabled} onClick={publishDeletion}>Löschung veröffentlichen</button>{!release.enabled&&<p>Live-Veröffentlichung gesperrt.</p>}</div>}
+ {!item.private&&localReferences&&item.marked&&<p className="muted">Zuerst die aktuelle Zuordnung entfernen und den Inhaltsentwurf veröffentlichen.</p>}
  {item.private&&localReferences&&<p className="muted">Dieses Foto ist im aktuellen Album-Dokument noch zugeordnet. Zuordnungen entfernen und Entwurf speichern, anschließend in der Mediathek entfernen.</p>}
  {item.removalPending&&<p className="notice">Storage-Entfernung noch offen. Das Bild ist nicht erneut auswählbar.</p>}
  {usage&&<div className="media-usage"><strong>Bekannte Verwendungen</strong>{usage.ownDrafts.map((d,i)=><div key={i}>Eigener Entwurf: {d.key}</div>)}{usage.otherDraftCount>0&&<div>{usage.otherDraftCount} fremde Entwürfe (geschützt)</div>}{usage.locations.map(s=><div key={s}>{s}</div>)}{!usage.ownDrafts.length&&!usage.otherDraftCount&&!usage.locations.length&&<p>Keine bekannten Verwendungen gefunden.</p>}{(!usage.publicScanComplete||!usage.draftScanComplete)&&<p className="notice">Prüfung nicht vollständig. Keine Löschfreigabe.</p>}{!item.private&&<small>Relative Dateinamen werden konservativ berücksichtigt. Die endgültige Prüfung findet vor der Veröffentlichung statt.</small>}</div>}
@@ -113,5 +124,5 @@ export function MediaActions({refPath,localReferences=false,onRemoved}:{refPath:
 export function ProductionMedia(){
  const c=useMedia(),[selected,setSelected]=useState('');
  const item=c.items.find(i=>i.ref===selected);
- return <section><div className="page-head"><h1>Mediathek</h1><button type="button" onClick={()=>void c.reload()} disabled={c.loading}>Aktualisieren</button></div><p className="notice">Neue Uploads bleiben privat. Veröffentlichung neuer Dateien folgt mit Paket D.4.</p><MediaUpload/>{c.loading&&<p role="status">Medien werden geladen …</p>}{c.error&&<p role="alert">{c.error}</p>}<CatalogGrid items={c.items} selected={[]} onSelect={setSelected}/>{item&&<Modal title={item.filename} onClose={()=>setSelected('')}><Thumb refPath={item.ref} large/><p>{size(item.size_bytes)} · {item.private?'Privater Upload':'Veröffentlicht'}</p>{item.mime_type==='application/pdf'&&mediaUrl(item.ref,c.items)&&<a href={mediaUrl(item.ref,c.items)} target="_blank" rel="noopener noreferrer">PDF öffnen</a>}<p>Medienreferenz: <code>{item.ref}</code></p><MediaActions refPath={item.ref} onRemoved={()=>setSelected('')}/></Modal>}</section>;
+ return <section><div className="page-head"><h1>Mediathek</h1><button type="button" onClick={()=>void c.reload()} disabled={c.loading}>Aktualisieren</button></div><p className="notice">Neue Uploads bleiben privat, bis ein Entwurf, der sie verwendet, veröffentlicht wird. Öffentliche Dateien können nach gesonderter Prüfung zur Löschung freigegeben werden.</p><MediaUpload/>{c.loading&&<p role="status">Medien werden geladen …</p>}{c.error&&<p role="alert">{c.error}</p>}<CatalogGrid items={c.items} selected={[]} onSelect={setSelected}/>{item&&<Modal title={item.filename} onClose={()=>setSelected('')}><Thumb refPath={item.ref} large/><p>{size(item.size_bytes)} · {item.private?'Privater Upload':'Veröffentlicht'}</p>{item.mime_type==='application/pdf'&&mediaUrl(item.ref,c.items)&&<a href={mediaUrl(item.ref,c.items)} target="_blank" rel="noopener noreferrer">PDF öffnen</a>}<p>Medienreferenz: <code>{item.ref}</code></p><MediaActions refPath={item.ref} onRemoved={()=>setSelected('')}/></Modal>}</section>;
 }

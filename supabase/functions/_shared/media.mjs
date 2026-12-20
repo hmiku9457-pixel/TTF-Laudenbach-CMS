@@ -32,7 +32,9 @@ export function containsMediaReference(value,ref){
  const serialized=typeof value==='string'?value:JSON.stringify(value)||'';
  if(ref.startsWith('cms-media:'))return stagedReferences(value).ids.includes(ref.slice(10).toLowerCase());
  if(!isPublicMediaPath(ref.slice(1)))return false;
- const basename=ref.split('/').at(-1);
+ const basename=ref.split('/').at(-1).toLowerCase();
+ const managed=/\/cms\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/i.exec(ref);
+ if(managed&&stagedReferences(value).ids.includes(managed[1].toLowerCase()))return true;
  let decoded=serialized;try{decoded=decodeURIComponent(serialized);}catch{}
- return [serialized,decoded].some(s=>s.includes(ref)||s.includes(ref.slice(1))||s.includes(encodeURI(ref))||Boolean(basename&&s.includes(basename)));
+ return [serialized,decoded].map(s=>s.toLowerCase()).some(s=>s.includes(ref.toLowerCase())||s.includes(ref.slice(1).toLowerCase())||s.includes(encodeURI(ref).toLowerCase())||Boolean(basename&&(s.includes(basename)||s.includes(encodeURIComponent(basename).toLowerCase()))));
 }

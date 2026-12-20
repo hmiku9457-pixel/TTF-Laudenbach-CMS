@@ -129,7 +129,7 @@ test('private media references and temporary URLs cannot escape draft storage',a
  assert.deepEqual(stagedReferences({image:ref,sections:[{body:'![Foto](<'+ref+'>)'}]}),{ids:[id],invalid:false,has:true});
  assert.equal(stagedReferences({image:'cms-media:invalid'}).invalid,true);
  assert.equal(stagedReferences({image:'https://abc.supabase.co/storage/v1/object/sign/draft-media/file?token=redacted'}).invalid,true);
- await assert.rejects(planDrafts({read:()=>{throw Error('must not read or publish');}},a,[{module:'galleries',object_key:'albums:single',operation:'update',content:{albums:[{images:[ref]}]}}]),/Paket D.4/);
+ await assert.rejects(planDrafts({read:()=>{throw Error('must not read or publish');}},a,[{module:'galleries',object_key:'albums:single',operation:'update',content:{albums:[{images:[ref]}]}}]),/Medienprüfung/);
  assert.equal(detectMime(Uint8Array.from([137,80,78,71,13,10,26,10])), 'image/png');
  assert.equal(detectMime(new TextEncoder().encode('<svg>bad</svg>')), '');
  assert.equal(detectMime(new TextEncoder().encode('%PDF-1.6')), 'application/pdf');
@@ -160,4 +160,31 @@ test('media usage finds private identifiers, encoded paths and relative referenc
  assert.equal(containsMediaReference({body:'cms-media:00000000-0000-0000-0000-000000000124'},ref),false);
  assert.equal(containsMediaReference('<img src="/assets/images/site/Mein%20Bild.jpg">','/assets/images/site/Mein Bild.jpg'),true);
  assert.equal(containsMediaReference('<img src="../Mein Bild.jpg">','/assets/images/site/Mein Bild.jpg'),true);
+});
+
+test('D.4 private uploads are resolved, deduplicated and planned atomically without exposing signed links',async()=>{
+ const {createMediaResolver,mediaDestination,gitBlobSha}=await import('../supabase/functions/_shared/media-publication.mjs');
+ const id='00000000-0000-0000-0000-000000000123',owner='00000000-0000-0000-0000-000000000124',ref='cms-media:'+id;
+ const bytes=Uint8Array.of(255,216,255,1,2),row={id,owner_id:owner,status:'staged',mime_type:'image/jpeg',size_bytes:bytes.length,filename:'Test Foto.jpg',storage_path:owner+'/'+id+'.jpg'};
+ const path=mediaDestination(row,'galleries'),rights=new Set(['media.read','media.publish','media.publish_others']);let downloads=0;
+ const git={read:async()=>({sha:b,text:'{"albums":[]}'}),listMedia:async()=>[]};
+ const resolver=createMediaResolver({github:git,head:a,load:async()=>row,download:async()=>{downloads++;return bytes;},rights,actor:'reviewer',requirePublish:true});
+ const draft={owner_id:owner,module:'galleries',object_key:'albums:single',operation:'update',content:{albums:[{id:'one',title:'Test',images:[ref],image_descriptions:[{src:ref,alt:'Foto'}]}]},base_revision:b};
+ const plan=await planDrafts(git,a,[draft],resolver);assert.equal(downloads,1);assert.equal(plan.length,2);
+ const content=JSON.parse(plan.find(x=>x.path==='content/site/albums.json').content);assert.deepEqual(content.albums[0].images,['/'+path]);assert.equal(content.albums[0].image_descriptions[0].src,'/'+path);
+ const file=plan.find(x=>x.binary);assert.equal(file.path,path);assert.deepEqual(file.content,bytes);assert.equal(file.blobSha,gitBlobSha(bytes));assert.equal(draft.content.albums[0].images[0],ref);
+ const other=createMediaResolver({github:git,head:a,load:async()=>row,download:async()=>bytes,rights:new Set(['media.read']),actor:'reviewer',requirePublish:true});await assert.rejects(planDrafts(git,a,[draft],other),/Freigabeberechtigung/);
+ await assert.rejects(planDrafts(git,a,[{...draft,owner_id:'wrong'}],resolver),/Entwurfsautor/);
+ const reused=createMediaResolver({github:{...git,listMedia:async()=>[{ref:'/'+path,blob_sha:gitBlobSha(bytes)}]},head:a,load:async()=>row,download:async()=>bytes,rights,actor:'reviewer',requirePublish:true});assert.equal((await planDrafts(git,a,[draft],reused)).length,1);
+ const conflict=createMediaResolver({github:{...git,listMedia:async()=>[{ref:'/'+path,blob_sha:'f'.repeat(40)}]},head:a,load:async()=>row,download:async()=>bytes,rights,actor:'reviewer',requirePublish:true});await assert.rejects(planDrafts(git,a,[draft],conflict),/abweichender Revision/);
+});
+test('D.4 public deletion rejects references, incomplete scans and obsolete blob marks',async()=>{
+ const {planMediaDeletion}=await import('../supabase/functions/_shared/media-publication.mjs');
+ const ref='/assets/images/gallery/test.jpg',mark={public_ref:ref,source_blob_sha:b};
+ const git={listMedia:async()=>[{ref,blob_sha:b}],mediaUsage:async()=>({complete:true,locations:[]})};
+ assert.deepEqual(await planMediaDeletion(git,a,mark,[]),[{path:ref.slice(1),content:null,operation:'delete',baseRevision:b,mediaDeletion:true}]);
+ await assert.rejects(planMediaDeletion(git,a,mark,[{operation:'update',content:{image:ref}}]),/Entwurf/);
+ await assert.rejects(planMediaDeletion({...git,mediaUsage:async()=>({complete:false,locations:[]})},a,mark,[]),/unvollständig/);
+ await assert.rejects(planMediaDeletion({...git,mediaUsage:async()=>({complete:true,locations:['content/site/albums.json']})},a,mark,[]),/verwendet/);
+ await assert.rejects(planMediaDeletion(git,a,{...mark,source_blob_sha:a},[]),/geändert/);
 });

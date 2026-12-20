@@ -11,8 +11,8 @@ export function cachedGit(git){
  const reads=new Map();
  return {...git,read(path,head){const id=path+'@'+head;if(!reads.has(id))reads.set(id,git.read(path,head));return reads.get(id);}};
 }
-export async function inspectDraft(git,head,draft){
- try{const files=await planDrafts(git,head,[draft]);return {id:draft.id,version:draft.version,status:draft.ready_for_publication?'ready':'editing',reason:draft.base_revision!==head&&Object.hasOwn(sportFields,draft.module)?'Repository-Stand geändert; betroffene Zeilen und Felder erfolgreich geprüft. Kein Versionskonflikt.':'',checkedHead:head,compatibleBase:Object.hasOwn(sportFields,draft.module),files:files.map(f=>f.path)};}
+export async function inspectDraft(git,head,draft,resolveMedia){
+ try{const files=await planDrafts(git,head,[draft],resolveMedia);return {id:draft.id,version:draft.version,status:draft.ready_for_publication?'ready':'editing',reason:draft.base_revision!==head&&Object.hasOwn(sportFields,draft.module)?'Repository-Stand geändert; betroffene Zeilen und Felder erfolgreich geprüft. Kein Versionskonflikt.':'',checkedHead:head,compatibleBase:Object.hasOwn(sportFields,draft.module),files:files.map(f=>f.path)};}
  catch(error){return {id:draft.id,version:draft.version,...failureStatus(error)};}
 }
 export function duplicateTargets(drafts){

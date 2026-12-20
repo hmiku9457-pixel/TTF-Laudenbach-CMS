@@ -5,10 +5,27 @@ import {createGitHubClient,GitHubAppError,readFailure,writeFailure} from '../_sh
 import {resolveTarget,decodeContent} from '../_shared/content-contract.mjs';
 import {readSport,sportFields,verifySportBase} from '../_shared/sport-data.mjs';
 import {planDrafts,selectionAllowed,readLiveRanking} from '../_shared/publication.mjs';
+import {createMediaResolver,canDeleteMedia,planMediaDeletion} from '../_shared/media-publication.mjs';
 import {cachedGit,inspectDraft,duplicateTargets,failureStatus} from '../_shared/draft-review.mjs';
 import {readRepoRanking,readSourceLinks,draftResultOverlay} from '../_shared/ranking-data.mjs';
 import {operationsStatus} from '../_shared/operations.mjs';
 import {seedRoster,rosterErrors} from '../_shared/roster.mjs';
+// A request-local resolver uses service-only Storage access; no file bytes or signed URLs leave a release preview.
+function releaseMedia(client:any,github:any,head:string,uid:string,rights:Set<string>,requirePublish=false){
+ return createMediaResolver({github,head,actor:uid,rights,requirePublish,load:async(id:string)=>{
+  const {data,error}=await client.from('media_uploads').select('id,owner_id,storage_path,filename,mime_type,size_bytes,status').eq('id',id).maybeSingle();
+  if(error)throw Error('Medienprüfung nicht verfügbar.');return data;
+ },download:async(row:any)=>{const {data,error}=await client.storage.from('draft-media').download(row.storage_path);if(error||!data)throw Error('Private Mediendatei nicht verfügbar.');return new Uint8Array(await data.arrayBuffer());}});
+}
+async function cleanupPublishedMedia(client:any,filter:{owner?:string;ids?:string[]}){
+ try{
+  let q=client.from('media_uploads').select('id,storage_path,owner_id,mime_type').eq('status','published').is('purged_at',null).limit(30);
+  if(filter.owner)q=q.eq('owner_id',filter.owner);else if(filter.ids?.length)q=q.in('id',filter.ids);else return;
+  const {data,error}=await q;if(error)return;
+  const rows=(data||[]).filter((r:any)=>extension(r.mime_type)&&r.storage_path===r.owner_id+'/'+r.id+'.'+extension(r.mime_type));if(!rows.length)return;
+  const {error:removed}=await client.storage.from('draft-media').remove(rows.map((r:any)=>r.storage_path));if(!removed)await client.from('media_uploads').update({purged_at:new Date().toISOString()}).in('id',rows.map((r:any)=>r.id)).eq('status','published');
+ }catch{/* Retry on the author's next Mediathek load. Git already contains committed files. */}
+}
 const allowed = new Set(['https://cms.ttf-laudenbach.de','https://hmiku9457-pixel.github.io','http://localhost:5173','http://127.0.0.1:5173']);
 const maxBytes=600000;
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +52,7 @@ Deno.serve(async (req)=>{
  if(origin&&!allowed.has(origin))return json({error:'Origin nicht erlaubt'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  const route=new URL(req.url).pathname.split('/cms-api/').pop();
- if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit','media','media-usage','editorial-shell'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready','media-upload','media-mark','media-remove'].includes(route||''))))return json({error:'Nicht implementiert'},404);
+ if(!((req.method==='GET'&&['me','drafts','content','collection','administration','publications','sports','ranking-data','operations','audit','media','media-usage','media-draft-preview','editorial-shell'].includes(route||''))||(req.method==='POST'&&['drafts','discard-draft','admin-mutate','account-create','password-reset','change-password','preview-publication','publish','draft-checks','draft-ready','media-upload','media-mark','media-remove','media-delete-preview','media-delete-publish'].includes(route||''))))return json({error:'Nicht implementiert'},404);
  try{
  const token=req.headers.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
  if(!token)return json({error:'Anmeldung erforderlich'},401);
@@ -89,13 +106,53 @@ Deno.serve(async (req)=>{
    return json(Object.fromEntries(paths.map((k,i)=>[k,JSON.parse(rows[i]!.text)])));
   }catch{return json({error:'Veröffentlichte Seiteneinstellungen nicht verfügbar'},502);}
  }
- if(['media','media-upload','media-usage','media-mark','media-remove'].includes(route||'')){
+ if(['media','media-upload','media-usage','media-mark','media-remove','media-draft-preview','media-delete-preview','media-delete-publish'].includes(route||'')){
  const {data:permissions,error:permissionError}=await client.rpc('cms_permissions',{p_user:uid});
  if(permissionError)return json({error:'Rechteprüfung fehlgeschlagen'},500);
  const rights=new Set((permissions||[]).map((p:{code:string})=>p.code));
  if(!rights.has('media.read')||(route==='media-upload'&&!rights.has('media.create')))return json({error:'Keine Medienberechtigung'},403);
  const storage=client.storage.from('draft-media');
  const git=()=>createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:false});
+ if(route==='media-draft-preview'){
+  const id=new URL(req.url).searchParams.get('draftId');if(!isUuid(id))return json({error:'Ungültiger Entwurf'},400);
+  const {data:visible,error:e}=await client.rpc('cms_list_drafts',{p_user:uid});if(e)return json({error:'Entwurf nicht verfügbar'},403);
+  const draft=(visible||[]).find((d:any)=>d.id===id);if(!draft)return json({error:'Entwurf nicht verfügbar'},403);
+  const refs=stagedReferences(draft.content);if(refs.invalid||refs.ids.length>30)return json({error:'Ungültige oder zu viele Medienreferenzen'},400);if(!refs.ids.length)return json({items:[]});
+  const {data:rows,error:re}=await client.from('media_uploads').select('id,filename,mime_type,size_bytes,storage_path').in('id',refs.ids).eq('owner_id',draft.owner_id).eq('status','staged');
+  if(re||rows?.length!==refs.ids.length)return json({error:'Private Entwurfsmedien nicht verfügbar'},409);
+  const signed=await storage.createSignedUrls(rows.map((r:any)=>r.storage_path),900);if(signed.error)return json({error:'Private Vorschauen derzeit nicht verfügbar'},502);
+  const urls=new Map((signed.data||[]).map((r:any)=>[r.path,r.signedUrl]));
+  return json({items:rows.map((r:any)=>({ref:'cms-media:'+r.id,filename:r.filename,mime_type:r.mime_type,size_bytes:r.size_bytes,private:true,reviewOnly:true,preview:urls.get(r.storage_path)||null}))});
+ }
+ if(route==='media-delete-preview'||route==='media-delete-publish'){
+  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
+  if(typeof b.ref!=='string'||!b.ref.startsWith('/')||!isPublicMediaPath(b.ref.slice(1))||b.ref.length>500)return json({error:'Ungültiger Medienpfad'},400);
+  const {data:marks,error:markError}=await client.from('media_deletion_marks').select('owner_id,public_ref,source_blob_sha').eq('public_ref',b.ref).limit(1000);
+  if(markError)return json({error:'Löschvormerkung nicht verfügbar'},500);
+  const authorized=(marks||[]).filter((m:any)=>canDeleteMedia(rights,uid,m.owner_id));
+  const mark=route==='media-delete-publish'?authorized.find((m:any)=>m.owner_id===b.markOwner&&m.source_blob_sha===b.blobSha):authorized.find((m:any)=>m.owner_id===uid)||authorized[0];
+  if(!mark)return json({error:'Keine passende Löschvormerkung oder Freigabeberechtigung.'},403);
+  const {data:setting,error:se}=await client.from('cms_settings').select('value').eq('key','production_writes_enabled').single();if(se)return json({error:'Publikationskonfiguration nicht verfügbar'},500);
+  const enabled=setting.value===true;
+  const {data:rows,error:re}=await client.from('drafts').select('operation,content').neq('operation','delete').limit(1000);
+  if(re||(rows||[]).length>=1000)return json({error:'Entwurfsverwendungen können nicht vollständig geprüft werden.'},409);
+  const github=git();let head,plan;
+  try{head=await github.head();plan=await planMediaDeletion(github,head,mark,rows||[]);await github.prepare(plan,head);}catch(e){return json({error:failureStatus(e).reason},409);}
+  const config={owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')||'',installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')||'',privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')||'',allowWrites:true};
+  let writer:ReturnType<typeof createGitHubClient>|undefined;
+  if(enabled){try{writer=createGitHubClient(config);await writer.checkWriteAccess();}catch(e){return json({error:writeFailure(e).message},502);}}
+  if(route==='media-delete-preview')return json({head,enabled,ref:b.ref,markOwner:mark.owner_id,blobSha:mark.source_blob_sha,files:plan.map((p:any)=>({path:p.path,operation:p.operation}))});
+  if(!enabled)return json({error:'Live-Veröffentlichung noch gesperrt'},403);
+  if(b.head!==head||!isUuid(b.idempotencyKey))return json({error:'Vorschau veraltet; erneut prüfen'},409);
+  const {data:job,error:je}=await client.rpc('cms_begin_media_deletion',{p_user:uid,p_owner:mark.owner_id,p_ref:b.ref,p_encoded:encodeURI(b.ref),p_sha:mark.source_blob_sha,p_head:head,p_idempotency:b.idempotencyKey});
+  if(je)return json({error:je.code==='23503'?'Datei wird inzwischen in einem Entwurf verwendet.':je.code==='42501'?'Keine Löschfreigabe.':'Vormerkung geändert oder Veröffentlichung noch offen.'},je.code==='42501'?403:409);
+  const {error:fe}=await client.from('publication_files').insert(plan.map((p:any)=>({job_id:job,path:p.path,operation:p.operation,blob_sha:p.baseRevision})));
+  let state='failed',commit=null,code=fe?'files_not_recorded':null;
+  if(!fe){try{const result=await writer!.commit(plan,head,'CMS: freigegebene Medienlöschung '+job);state=result.state;commit=result.candidateCommit;code=result.errorCode??null;}catch(e){code=writeFailure(e).code;}}
+  const {data:finished,error:finishError}=await client.rpc('cms_finish_publication',{p_job:job,p_state:state,p_commit:commit,p_error:code});
+  if(finishError||!finished)return json({error:'Veröffentlichungsstatus unklar. Nicht erneut ausführen; Verlauf prüfen.',job},500);
+  return json({job,state,commit,errorCode:code});
+ }
  if(route==='media-mark'){
   if(!rights.has('media.delete'))return json({error:'Keine Berechtigung zum Vormerken einer Löschung'},403);
   let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}
@@ -135,6 +192,7 @@ Deno.serve(async (req)=>{
   return json(result);
  }
  if(route==='media'){
+  await cleanupPublishedMedia(client,{owner:uid});
   const {data:rows,error:mediaError}=await client.from('media_uploads').select('id,filename,mime_type,size_bytes,storage_path,status,purged_at').eq('owner_id',uid).is('purged_at',null).in('status',['staged','deleted']).order('created_at',{ascending:false}).limit(1000);
   if(mediaError)return json({error:'Medien konnten nicht geladen werden'},500);
   const items:any[]=[];let publicError='';
@@ -149,7 +207,7 @@ Deno.serve(async (req)=>{
    const {data:marks,error:marksError}=await client.from('media_deletion_marks').select('owner_id,public_ref,source_blob_sha').limit(1000);
    if(marksError)publicError+=(publicError?' ':'')+'Löschvormerkungen konnten nicht geladen werden.';
    else if((marks||[]).length===1000)publicError+=(publicError?' ':'')+'Löschvormerkungen möglicherweise unvollständig.';
-   items.push(...published.map((m:any)=>({...m,markedByMe:(marks||[]).some(r=>r.public_ref===m.ref&&r.owner_id===uid),marked:(marks||[]).some(r=>r.public_ref===m.ref),markStale:(marks||[]).some(r=>r.public_ref===m.ref&&r.source_blob_sha!==m.blob_sha)})));
+   items.push(...published.map((m:any)=>({...m,markedByMe:(marks||[]).some(r=>r.public_ref===m.ref&&r.owner_id===uid),marked:(marks||[]).some(r=>r.public_ref===m.ref),canReleaseDeletion:(marks||[]).some(r=>r.public_ref===m.ref&&r.source_blob_sha===m.blob_sha&&canDeleteMedia(rights,uid,r.owner_id)),markStale:(marks||[]).some(r=>r.public_ref===m.ref&&r.source_blob_sha!==m.blob_sha)})));
   }catch{publicError+=(publicError?' ':'')+'Veröffentlichte Medien konnten nicht geladen werden.';}
   return json({items,publicError});
  }
@@ -263,7 +321,9 @@ Deno.serve(async (req)=>{
   if(!appId||!installationId||!privateKey)return json({error:'GitHub nicht eingerichtet'},503);
   const git=cachedGit(createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId,installationId,privateKey}));
   const head=await git.head();
-  const checks=await Promise.all(ds.map((d:any)=>inspectDraft(git,head,d)));
+  const {data:mediaPermissions,error:mpe}=await client.rpc('cms_permissions',{p_user:uid});if(mpe)return json({error:'Rechteprüfung fehlgeschlagen'},500);
+  const mediaRights=new Set<string>((mediaPermissions||[]).map((p:{code:string})=>p.code));
+  const checks=await Promise.all(ds.map((d:any)=>inspectDraft(git,head,d,releaseMedia(client,git,head,uid,mediaRights))));
   if(route==='draft-checks')return json({head,checks});
   if(!['editing','ready'].includes(checks[0].status))return json({error:checks[0].reason,checks},409);
   const d=ds[0];const {data,error}=await client.rpc('cms_set_draft_readiness',{p_user:uid,p_id:d.id,p_version:d.version,p_ready:true});
@@ -306,9 +366,9 @@ Deno.serve(async (req)=>{
  let head,plan;
  const duplicates=duplicateTargets(ds);if(duplicates.length)return json({error:'Mehrere Entwürfe für dasselbe Inhaltsobjekt ausgewählt.',checks:duplicates},409);
  try{
- head=await github.head();const checks=await Promise.all(ds.map((d:any)=>inspectDraft(github,head,d)));
+ head=await github.head();const resolver=releaseMedia(client,github,head,uid,rights,true);const checks=await Promise.all(ds.map((d:any)=>inspectDraft(github,head,d,resolver)));
  if(checks.some(c=>c.status!=='ready'))return json({error:'Mindestens ein Entwurf kann nicht veröffentlicht werden.',checks},409);
- try{plan=await planDrafts(github,head,ds);await github.prepare(plan,head);}
+ try{plan=await planDrafts(github,head,ds,resolver);await github.prepare(plan,head);}
  catch(e){const failure=failureStatus(e);return json({error:'Sammelprüfung: '+failure.reason,checks:checks.map(c=>{const ids=(e as any)?.draftIds;const ranking=ds.some((d:any)=>d.module==='ranking');const affected=ids?.includes(c.id)||ranking||(!ids&&!ranking&&checks.some(other=>other.id!==c.id&&c.files?.some(f=>f!=='content/site/sport-overrides.json'&&other.files?.includes(f))));return {...c,status:affected?'conflict':c.status,reason:affected?failure.reason:'Einzelprüfung bestanden; keine eindeutige Konfliktzuordnung.'};})},409);}
  }catch(e){return json({error:failureStatus(e).reason},409);}
  // Confirm that the installation actually grants Contents write before starting any publication job.
@@ -318,13 +378,13 @@ Deno.serve(async (req)=>{
   try{writer=createGitHubClient({...config,allowWrites:true});await writer.checkWriteAccess();}
   catch(e){const failure=writeFailure(e);return json({error:failure.message,code:failure.code},502);}
  }
- if(route==='preview-publication')return json({head,enabled,files:plan.map((p:any)=>({path:p.path,operation:p.operation}))});
+ if(route==='preview-publication')return json({head,enabled,files:plan.map((p:any)=>({path:p.path,operation:p.operation,media:p.binary===true}))});
  if(!enabled)return json({error:'Live-Veröffentlichung noch gesperrt'},403);
  if(b.head!==head||!isUuid(b.idempotencyKey))return json({error:'Vorschau veraltet; erneut prüfen'},409);
  const {data:job,error:je}=await client.rpc('cms_begin_publication',{p_user:uid,p_items:b.items,p_head:head,p_idempotency:b.idempotencyKey});
  if(je)return json({error:je.code==='42501'?'Keine Freigabe':'Versionskonflikt oder offene Veröffentlichung'},je.code==='42501'?403:409);
  // Once a job exists, no blind retries. Persist the files before making a repository change.
- const {error:fe}=await client.from('publication_files').insert(plan.map((p:any)=>({job_id:job,path:p.path,operation:p.operation})));
+ const {error:fe}=await client.from('publication_files').insert(plan.map((p:any)=>({job_id:job,path:p.path,operation:p.operation,blob_sha:p.blobSha??null})));
  let state='failed',commit=null,code=fe?'files_not_recorded':null;
  if(!fe){try{
     const result=await writer!.commit(plan,head,'CMS: redaktionelle Freigabe '+job);
@@ -332,6 +392,7 @@ Deno.serve(async (req)=>{
  }catch(e){code=writeFailure(e).code;}}
  const {data:finished,error:finishError}=await client.rpc('cms_finish_publication',{p_job:job,p_state:state,p_commit:commit,p_error:code});
  if(finishError||!finished)return json({error:'Veröffentlichungsstatus unklar. Nicht erneut ausführen; Verlauf prüfen.',job},500);
+ if(state==='committed')await cleanupPublishedMedia(client,{ids:[...new Set<string>(ds.flatMap((d:any)=>stagedReferences(d.content).ids))]});
  return json({job,state,commit,errorCode:code});
  }
  if(route==='sports'||route==='ranking-data'){
@@ -427,7 +488,7 @@ Deno.serve(async (req)=>{
  }else{
  if(typeof b.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.id))return json({error:'Ungültige ID'},400);
  result=await client.rpc('cms_discard_draft',{p_user:uid,p_id:b.id,p_version:b.expectedVersion});}
- if(result.error){const code=result.error.code;return json({error:code==='40001'?'Versionskonflikt':code==='42501'?'Keine Berechtigung':code==='22023'?'Ungültiger Entwurf':code==='23503'?'Eine private Mediendatei wurde inzwischen entfernt. Bitte Zuordnung korrigieren.':'Entwurf konnte nicht verarbeitet werden'},code==='40001'?409:code==='42501'?403:code==='22023'?400:code==='23503'?409:500);}
+ if(result.error){const code=result.error.code;return json({error:code==='40001'?'Versionskonflikt':code==='42501'?'Keine Berechtigung':code==='22023'?'Ungültiger Entwurf':code==='23503'?'Eine Mediendatei wurde entfernt oder zur Löschung gesperrt. Bitte Zuordnung korrigieren.':'Entwurf konnte nicht verarbeitet werden'},code==='40001'?409:code==='42501'?403:code==='22023'?400:code==='23503'?409:500);}
  return json({draft:result.data});
  }catch{return json({error:'Interner Fehler'},500);}
 });

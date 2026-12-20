@@ -587,3 +587,29 @@ test('D.2.1 mediathek marks live file and removes own staged file via explicit a
  await page.getByRole('button',{name:'Schließen',exact:true}).click();await page.getByRole('button',{name:/Privatfoto.jpg/}).click();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Privaten Upload entfernen',exact:true}).click();await expect.poll(()=>removed).toBe(true);await expect(page.getByRole('button',{name:/Privatfoto.jpg/})).toHaveCount(0);
 });
+
+test('D.4 marked public media requires a separate checked deletion preview and explicit confirmation',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['media.read','media.delete','media.publish','media.publish_self']});
+ const ref='/assets/images/gallery/d4-test.jpg',head='a'.repeat(40),blobSha='b'.repeat(40);let committed=false,checks=0,writes=0;
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:committed?[]:[{ref,filename:'D4 Testfoto.jpg',mime_type:'image/jpeg',size_bytes:100,private:false,marked:true,markedByMe:true,canReleaseDeletion:true}]}}));
+ await page.route(origin+'/functions/v1/cms-api/media-delete-preview',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON().ref).toBe(ref);checks++;return r.fulfill({headers:cors,json:{head,enabled:true,ref,markOwner:user.id,blobSha,files:[{path:ref.slice(1),operation:'delete'}]}});});
+ await page.route(origin+'/functions/v1/cms-api/media-delete-publish',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON()).toMatchObject({head,ref,markOwner:user.id,blobSha});writes++;committed=true;return r.fulfill({headers:cors,json:{state:'committed',job:'synthetic-d4-job',commit:'c'.repeat(40)}});});
+ await page.goto('/');await login(page);await sidebar(page,'Mediathek').click();await page.getByRole('button',{name:/D4 Testfoto.jpg/}).click();
+ await expect(page.getByRole('button',{name:'Löschung veröffentlichen',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Löschung prüfen',exact:true}).click();await expect(page.getByText('Löschung geprüft',{exact:true})).toBeVisible();expect(checks).toBe(1);expect(writes).toBe(0);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();await expect.poll(()=>writes).toBe(1);await expect(page.getByRole('button',{name:/D4 Testfoto.jpg/})).toHaveCount(0);
+});
+
+test('D.4 a foreign draft reviewer sees only scoped media previews, not the foreign private catalog',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['media.read','news.read','news.publish','news.publish_others']});
+ const revision='b'.repeat(40),ref='cms-media:00000000-0000-0000-0000-000000000123',draft={id:'00000000-0000-0000-0000-000000000124',module:'news',object_key:'news:d4-preview',owner_id:'foreign',version:1,base_revision:revision,operation:'update',content:{title:'D4 Review',image:ref,image_alt:'D4 Bild',sections:[]}};
+ const signed='https://cms-regression-test.supabase.co/storage/v1/object/sign/draft-media/mock.jpg?token=synthetic';let scopeReads=0;
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:[]}}));
+ await page.route(origin+'/functions/v1/cms-api/media-draft-preview?*',r=>{expect(new URL(r.request().url()).searchParams.get('draftId')).toBe(draft.id);scopeReads++;return r.fulfill({headers:cors,json:{items:[{ref,filename:'Fremdes Bild.jpg',mime_type:'image/jpeg',size_bytes:100,private:true,reviewOnly:true,preview:signed}]}});});
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>r.fulfill({headers:cors,json:{drafts:[draft]}}));
+ await page.route(origin+'/functions/v1/cms-api/collection?*',r=>r.fulfill({headers:cors,json:{items:['d4-preview']}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:revision,content:{title:'Live'},body:''}}));
+ await page.route(signed,r=>r.fulfill({headers:cors,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO2kAAAAASUVORK5CYII=','base64')}));
+ await page.goto('/');await login(page);await sidebar(page,'Entwürfe').click();await page.getByRole('button',{name:'Fremde (1)'}).click();await page.getByRole('button',{name:'Öffnen',exact:true}).click();
+ await expect(page.locator('.canvas-website img[alt="D4 Bild"]')).toHaveAttribute('src',signed);expect(scopeReads).toBe(1);await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
+ await sidebar(page,'Mediathek').click();await expect(page.getByText('Fremdes Bild.jpg')).toHaveCount(0);
+});

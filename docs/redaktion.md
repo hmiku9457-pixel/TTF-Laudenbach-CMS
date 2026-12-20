@@ -22,3 +22,8 @@ Stand: 19.12.2026. Zieladresse: https://cms.ttf-laudenbach.de/ (erst mit gültig
 5. „Commit erstellt“ ist noch keine Live-Bestätigung. Verlauf aktualisieren und die Vereinswebseite kontrollieren. Bei unklarem Status nicht erneut klicken, sondern Administrator informieren.
 ## Abmeldung
 Ungespeicherte Eingaben werden beim Seitenwechsel gemeldet. Vor dem Verlassen speichern oder bewusst verwerfen; am gemeinsam genutzten Gerät abmelden.
+
+## Medien und Galerien – Paket D.4
+- Bilder/PDFs in der Mediathek oder im Editor hochladen und einem Inhaltsentwurf zuordnen. Standardmäßig komprimierte Bilder, alternativ Original; Dateien bleiben privat bis zur bestätigten Freigabe. Inaktive Galerien behalten Inhalte und Bilder; das Deaktivieren allein macht Dateien nicht öffentlich unzugänglich.
+- Entwurf speichern, zur Freigabe bereitstellen und im Entwurfsbereich veröffentlichen. Die Vorschau zeigt automatisch die neu anzulegenden Mediendateien; sie sind Teil desselben Git-Commits. Fremde Entwurfsbilder können berechtigte Prüfer im schreibgeschützten Entwurf ansehen (nicht in der eigenen Mediathek). Rechte für das jeweilige Inhaltsmodul und Medienfreigabe sind nötig. Große Galerien bei Überschreiten von 30 Dateien/30 MiB in mehreren Veröffentlichungen übertragen.
+- Öffentliches Bild entfernen: aus sämtlichen aktiven und inaktiven Alben/anderen Inhalten entfernen, diese Inhaltsänderungen zuerst veröffentlichen. Bild in der Mediathek zur Löschung vormerken, mit passenden Rechten „Löschung prüfen“, dann „Löschung veröffentlichen“ ausdrücklich bestätigen. Abhängige Entwürfe, geänderte Dateien oder unvollständige Prüfungen sperren die Löschung. Verlauf/Live-Stand ansehen. Git-Historie und externe Kopien bleiben davon unberührt.

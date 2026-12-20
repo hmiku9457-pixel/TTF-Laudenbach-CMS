@@ -1,7 +1,8 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {editorial,moduleFor,defaults,validate,type Collection} from '../schemas/schema';
 import {Fields} from '../components/FieldEditor';
-import {MediaProvider,ProductionMedia} from '../components/ProductionMedia';
+import {MediaProvider,ProductionMedia,DraftMediaPreview} from '../components/ProductionMedia';
+import {stagedReferences} from '../../supabase/functions/_shared/media.mjs';
 import {GalleryEditor} from '../components/GalleryEditor';
 import {EditorialCanvas} from '../components/EditorialCanvas';
 import {api} from '../services/auth';
@@ -122,8 +123,8 @@ function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraf
      <p role="status">{message}</p>
    </>:record&&!error?<p>Inhalte werden geladen …</p>:null}
  </>;
- return <section><div className="page-head"><h1>{collection.label}</h1></div>
- {isCollection?<Workspace list={<WorkspaceList label="Einträge" selected={record} disabled={busy||collectionLoading||Boolean(foreignDraft)} onSelect={choose} items={ownItems.map(r=>{const d=drafts.find(d=>d.owner_id===me.profile.id&&d.object_key===collection.name+':'+r&&d.module===module);return {id:r,label:d?.content?.title||r.replace(/[-_]/g,' '),detail:r,tag:d?'Entwurf':undefined};})} extra={has('create')&&!foreignDraft&&<div className="new-entry"><input aria-label="Neuer Slug" value={newRecord} onChange={e=>setNewRecord(e.target.value.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\s+/g,'-'))} placeholder="Titel / Dateiname"/><button type="button" disabled={busy||collectionLoading||!/^[a-z0-9][a-z0-9_-]{0,119}$/.test(newRecord)||ownItems.includes(newRecord)} onClick={()=>{choose(newRecord);setNewRecord('');}}>+ Neuer Eintrag</button></div>}/>}>{editor}</Workspace>:editor}</section>;
+ return <DraftMediaPreview draftId={foreignDraft&&stagedReferences(foreignDraft.content).has?foreignDraft.id:undefined}><section><div className="page-head"><h1>{collection.label}</h1></div>
+ {isCollection?<Workspace list={<WorkspaceList label="Einträge" selected={record} disabled={busy||collectionLoading||Boolean(foreignDraft)} onSelect={choose} items={ownItems.map(r=>{const d=drafts.find(d=>d.owner_id===me.profile.id&&d.object_key===collection.name+':'+r&&d.module===module);return {id:r,label:d?.content?.title||r.replace(/[-_]/g,' '),detail:r,tag:d?'Entwurf':undefined};})} extra={has('create')&&!foreignDraft&&<div className="new-entry"><input aria-label="Neuer Slug" value={newRecord} onChange={e=>setNewRecord(e.target.value.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\s+/g,'-'))} placeholder="Titel / Dateiname"/><button type="button" disabled={busy||collectionLoading||!/^[a-z0-9][a-z0-9_-]{0,119}$/.test(newRecord)||ownItems.includes(newRecord)} onClick={()=>{choose(newRecord);setNewRecord('');}}>+ Neuer Eintrag</button></div>}/>}>{editor}</Workspace>:editor}</section></DraftMediaPreview>;
 }
 const navGroups=[
  {label:'Arbeitsplatz',items:[['dashboard','Übersicht','▦'],['drafts','Entwürfe','▤']]},
@@ -159,7 +160,7 @@ export function Production({me,onSignOut,onPasswordChanged}:{me:Me;onSignOut:()=
  const selected=editorial.filter(c=>moduleFor(c)===page),c=selected.find(x=>x.name===collection)||selected[0];
  const mine=drafts.filter(d=>d.owner_id===me.profile.id),other=drafts.filter(d=>d.owner_id!==me.profile.id);
  const visibleModules=navGroups.flatMap(g=>g.items).filter(([id])=>allowed(id)&&(sportModules.includes(id)||editorial.some(c=>moduleFor(c)===id)));
- return <MediaProvider permissions={me.permissions} active={['media','galleries','news','pages'].includes(page)}><div className={'shell production-shell '+(collapsed?'nav-collapsed':'')}><aside className="cms-sidebar"><div className="brand-row"><div className="brand">{collapsed?'TTF':'TTF Laudenbach'}{!collapsed&&<small>CMS</small>}</div><button className="nav-toggle" type="button" aria-label={collapsed?'Navigation ausklappen':'Navigation einklappen'} aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?'»':'«'}</button></div>
+ return <MediaProvider permissions={me.permissions} active={['media','galleries','news','pages','teams'].includes(page)}><div className={'shell production-shell '+(collapsed?'nav-collapsed':'')}><aside className="cms-sidebar"><div className="brand-row"><div className="brand">{collapsed?'TTF':'TTF Laudenbach'}{!collapsed&&<small>CMS</small>}</div><button className="nav-toggle" type="button" aria-label={collapsed?'Navigation ausklappen':'Navigation einklappen'} aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?'»':'«'}</button></div>
  <nav aria-label="Hauptnavigation">{navGroups.map(g=>{const items=g.items.filter(([id])=>allowed(id));return items.length?<div className="nav-group" key={g.label}>{!collapsed&&<small>{g.label}</small>}{items.map(([id,label,icon])=><button type="button" key={id} title={label} aria-label={label} aria-current={page===id?'page':undefined} onClick={()=>go(id)} className={page===id?'active':''}><span className="nav-icon" aria-hidden="true">{icon}</span>{!collapsed&&<span>{label}</span>}</button>)}</div>:null;})}</nav>
  <div className="sidebar-bottom"><button type="button" title="Abmelden" aria-label="Abmelden" onClick={()=>{if(leave())onSignOut();}}><span className="nav-icon" aria-hidden="true">↪</span>{!collapsed&&'Abmelden'}</button>{!collapsed&&<div className="version">v0.4.0 · {String(import.meta.env.VITE_BUILD_SHA||'lokal').slice(0,7)}</div>}</div></aside>
  <main className="cms-main"><div className="banner">{releaseEnabled?'Live-Veröffentlichung freigegeben':'Entwicklungsumgebung · Live-Veröffentlichung gesperrt'}</div>{error&&<p role="alert">{error}</p>}
