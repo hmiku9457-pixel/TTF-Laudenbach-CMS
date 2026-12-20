@@ -228,12 +228,6 @@ button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88
 .release-status.locked .release-dot{background:#ffcb6e}
 .nav-collapsed .release-status{justify-content:center;padding:8px 4px}
 .sidebar-bottom .version{margin-top:-4px;padding:0 3px}
-.cms-main .source-links-list{display:grid;gap:8px;margin-top:8px}
-.cms-main .source-link-card{min-width:0;margin:0;padding:10px 12px}
-.cms-main .source-link-card h2{margin:0 0 5px}
-.cms-main .source-link-card .field{margin:4px 0}
-.cms-main .source-link-card input{min-width:0;width:100%}
-.cms-main .source-link-card input:disabled{opacity:1;background:#e8edf0;color:#465666}
 .sources-actions{gap:6px;margin-bottom:8px}
 .ranking-title{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px 14px;margin-bottom:8px}
 .cms-main .ranking-title h1{margin:0}

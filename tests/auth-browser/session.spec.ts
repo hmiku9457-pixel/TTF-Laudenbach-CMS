@@ -691,10 +691,21 @@ test('UI-2 removes duplicate navigation, uses compact table columns and stacked 
  const schedule=page.getByRole('textbox',{name:'Herren1 schedule'}),table=page.getByRole('textbox',{name:'Herren1 table'});
  await expect(schedule).toHaveValue(sources[0].schedule);
  await expect(table).toHaveValue(sources[0].table);
+ await expect(schedule).toBeDisabled();await expect(table).toBeDisabled();
+ await expect(table).toHaveCSS('background-color','rgb(232, 237, 240)');
+ const list=page.locator('.compact-editor .workspace-list');
+ await expect(list.locator('.workspace-item')).toHaveCount(7);
+ await list.getByRole('button',{name:/Herren 2/}).click();
+ await expect(page.getByRole('textbox',{name:'Herren2 schedule'})).toBeDisabled();
+ await list.getByRole('button',{name:/Herren 1/}).click();
  const a=await schedule.boundingBox(),b=await table.boundingBox();
  expect(a&&b&&b.y>a.y&&Math.abs(b.width-a.width)<2).toBeTruthy();
  const toolbar=page.locator('.sources-actions');
- await expect(toolbar.getByRole('button',{name:'Fehlende Quellenlinks übernehmen'})).toBeVisible();
+ await expect(toolbar.getByRole('button',{name:'Fehlende Quellenlinks übernehmen'})).toBeDisabled();
+ await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await expect(schedule).toBeEnabled();await expect(table).toBeEnabled();
+ await expect(toolbar.getByRole('button',{name:'Fehlende Quellenlinks übernehmen'})).toBeEnabled();
  await table.fill('https://example.invalid/andere-tabelle');
  await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
  await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toHaveCSS('background-color','rgb(33, 103, 177)');
@@ -707,4 +718,71 @@ test('UI-2 removes duplicate navigation, uses compact table columns and stacked 
  const narrowMain=await page.locator('.draft-review-main').boundingBox(),narrowRelease=await page.locator('.draft-review-release').boundingBox();
  expect(narrowMain&&narrowRelease&&narrowRelease.y>=narrowMain.y+narrowMain.height).toBeTruthy();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+
+test('source links enter read mode without a dirty guard, retain edits across teams, and return to read mode after save',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['link-management.read','link-management.create']});
+ const seeds=[{team:'Herren1',schedule:'https://example.invalid/spielplan',table:'https://example.invalid/tabelle',report:'https://example.invalid/legacy'},{team:'Herren2',schedule:'https://example.invalid/h2',table:''}];
+ let saved:any=null,writes=0,dialogs=0,accept=false;
+ page.on('dialog',async d=>{dialogs++;if(accept)await d.accept();else await d.dismiss();});
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:false,baseRevision:null,content:{sources:seeds},sourceSeeds:seeds}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+  if(r.request().method()==='POST'){
+   const body=r.request().postDataJSON();writes++;
+   expect(body.operation).toBe('create');expect(body.baseRevision).toBeNull();expect(body.expectedVersion).toBe(0);
+   expect(body.content.sources).toHaveLength(7);
+   expect(body.content.sources[0]).toMatchObject({team:'Herren1',schedule:seeds[0].schedule,table:'https://example.invalid/changed',report:seeds[0].report});
+   expect(body.content.sources[1]).toMatchObject({team:'Herren2',table:'https://example.invalid/h2-table'});
+   // Simulate jsonb returning a different key order.
+   const sources=body.content.sources.map((row:any)=>({table:row.table,report:row.report,team:row.team,schedule:row.schedule}));
+   saved={id:'source-link-draft',module:'link-management',object_key:'sources:single',base_revision:null,version:1,owner_id:user.id,operation:'create',content:{sources}};
+   return r.fulfill({headers:cors,json:{draft:saved}});
+  }
+  return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});
+ });
+ await page.goto('/');await login(page);await sidebar(page,'Quellenlinks').click();
+ const table=page.getByRole('textbox',{name:'Herren1 table'});
+ await expect(table).toHaveValue(seeds[0].table);await expect(table).toBeDisabled();
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
+ await sidebar(page,'Quellenlinks').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ // Creating the missing file is allowed explicitly without requiring a fake edit.
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
+ await sidebar(page,'Quellenlinks').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await table.fill('https://example.invalid/changed');
+ await page.locator('.workspace-item').filter({hasText:'Herren 2'}).click();
+ await page.getByRole('textbox',{name:'Herren2 table'}).fill('https://example.invalid/h2-table');
+ await expect(page.locator('.workspace-item').filter({hasText:'Herren 1'})).toContainText('Ungespeichert');
+ await sidebar(page,'Übersicht').click();
+ await expect.poll(()=>dialogs).toBe(1);await expect(page.getByRole('heading',{name:'Quellenlinks',exact:true})).toBeVisible();
+ await page.locator('.workspace-item').filter({hasText:'Herren 1'}).click();
+ await expect(table).toHaveValue('https://example.invalid/changed');
+ await page.getByRole('button',{name:'Entwurf speichern'}).click();
+ await expect(page.getByText('Quellenentwurf gespeichert.',{exact:true})).toBeVisible();
+ expect(writes).toBe(1);await expect(table).toBeDisabled();
+ await expect(table).toHaveValue('https://example.invalid/changed');
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(1);
+ await sidebar(page,'Quellenlinks').click();await expect(table).toHaveValue('https://example.invalid/changed');await expect(table).toBeDisabled();
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await table.fill('https://example.invalid/unsaved');
+ accept=true;await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
+ await expect(table).toHaveValue('https://example.invalid/changed');await expect(table).toBeDisabled();expect(dialogs).toBe(2);
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(2);
+});
+
+test('source links reader can select teams but cannot edit or trigger the dirty guard',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['link-management.read']});
+ const sources=[{team:'Herren1',schedule:'https://example.invalid/h1',table:''}];
+ let dialogs=0;page.on('dialog',async d=>{dialogs++;await d.dismiss();});
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:false,baseRevision:null,content:{sources},sourceSeeds:sources}}));
+ await page.goto('/');await login(page);await sidebar(page,'Quellenlinks').click();
+ await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
+ await expect(page.getByRole('textbox',{name:'Herren1 schedule'})).toBeDisabled();
+ await page.locator('.workspace-item').filter({hasText:'Jugend 1'}).click();
+ await expect(page.getByRole('textbox',{name:'Jugend1 table'})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
 });

@@ -200,13 +200,87 @@ export function ProductionRanking({permissions,uid,drafts,refresh,openedDraft,on
  </section></div></>}<p role="status">{message}</p></section>;
 }
 
+type SourceLink={team:string;schedule:string;table:string;report?:string};
+const sourceLinkFields=['schedule','table'] as const;
+// The seven fixed teams remain accessible even before a sources.json file exists.
+// Preserve legacy fields and compare normalized rows, not jsonb object key order.
+function sourceLinkRows(values:unknown):SourceLink[]{
+ const links=Array.isArray(values)?values:[];
+ return sportTeams.map(team=>{
+  const row=links.find(r=>r?.team===team);
+  return {...row,team,schedule:row?.schedule??'',table:row?.table??''};
+ });
+}
+
 export function ProductionLinks({permissions,uid,drafts,refresh,openedDraft,onGuard}:Props){
- const draft=(openedDraft&&drafts.find(d=>d.id===openedDraft))||drafts.find(d=>d.module==='link-management'&&d.owner_id===uid);
- const [source,setSource]=useState<any>(null),[rows,setRows]=useState<any[]>([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const op=source?.exists?'update':'create',can=source&&permissions.includes('link-management.'+op)&&(!draft||draft.owner_id===uid&&draft.base_revision===source.baseRevision);
- const dirty=!!source&&(!source.exists&&!draft||JSON.stringify(rows)!==JSON.stringify(draft?.content?.sources||source.content?.sources||sportTeams.map(team=>({team,schedule:'',table:''}))));
- useEffect(()=>{onGuard(Boolean(can&&dirty)||busy);return()=>onGuard(false);},[can,dirty,busy]);
- useEffect(()=>{api('content?module=link-management&key=sources:single').then(s=>{setSource(s);setRows(draft?.content?.sources||s.content?.sources||sportTeams.map(team=>({team,schedule:'',table:''})));}).catch(e=>setMessage(String(e)));},[]);
- const valid=rows.every(r=>['schedule','table'].every(f=>!r[f]||/^https:\/\/[^\s]+$/.test(r[f])));
- return <section><h1>Quellenlinks</h1><p>Spielplan- und Tabellenlinks aus der vorhandenen Website-Konfiguration vorbelegt. Keine automatischen Linkprüfungen.</p>{source&&<><div className="toolbar sources-actions">{can&&source.sourceSeeds&&<button disabled={busy} onClick={()=>setRows(old=>sportTeams.map(team=>{const row=old.find(r=>r.team===team)||{team,schedule:'',table:''};const seed=source.sourceSeeds.find((r:any)=>r.team===team);return {...row,schedule:row.schedule||seed?.schedule||'',table:row.table||seed?.table||''};}))}>Fehlende Quellenlinks übernehmen</button>}<button className="draft-save" disabled={!can||busy||!dirty||!valid} onClick={async()=>{setBusy(true);try{await api('drafts',{module:'link-management',objectKey:'sources:single',operation:op,content:{sources:rows},baseRevision:source.baseRevision,expectedVersion:draft?.version||0});await refresh();setMessage('Quellenentwurf gespeichert.');}catch(e){setMessage(String(e));}finally{setBusy(false);}}}>Entwurf speichern</button></div><DraftReadiness draft={draft} uid={uid} permissions={permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/><div className="source-links-list">{rows.map((r,i)=><section key={r.team} className="panel source-link-card"><h2>{teamName(r.team)}</h2>{['schedule','table'].map(f=><label className="field" key={f}>{f==='schedule'?'Spielplan':'Tabelle'}<input aria-label={r.team+' '+f} title={r[f]} type="url" disabled={!can||busy} value={r[f]} onChange={e=>setRows(v=>v.map((x,j)=>i===j?{...x,[f]:e.target.value}:x))}/></label>)}</section>)}</div></>}<p role="status">{message}</p></section>;
+ const draft=(openedDraft&&drafts.find(d=>d.id===openedDraft&&d.module==='link-management'&&d.object_key==='sources:single'))||drafts.find(d=>d.module==='link-management'&&d.object_key==='sources:single'&&d.owner_id===uid);
+ const [source,setSource]=useState<any>(null),[rows,setRows]=useState<SourceLink[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState(false),[team,setTeam]=useState(sportTeams[0]);
+ const op=source?.exists?'update':'create',foreign=Boolean(draft&&draft.owner_id!==uid),conflict=Boolean(source&&draft&&draft.base_revision!==source.baseRevision);
+ const canEdit=Boolean(source&&permissions.includes('link-management.'+op)&&!foreign&&!conflict&&draft?.operation!=='delete');
+ const canDiscard=Boolean(draft&&!foreign&&permissions.includes('link-management.'+draft.operation));
+ const baseline=source?sourceLinkRows(draft?.content?.sources??source.content?.sources??source.sourceSeeds):[];
+ const shown=editing?rows:baseline;
+ const dirty=Boolean(source&&editing&&!same(rows,baseline));
+ const locked=busy||!editing||!canEdit;
+ const valid=shown.every(r=>sourceLinkFields.every(f=>!r[f]||/^https:\/\/[^\s]+$/.test(r[f])));
+ // Initializing a new source file from its suggested links is an explicit save,
+ // not an unsaved change just from opening the read-only editor.
+ const canSave=!locked&&valid&&(dirty||!source?.exists&&!draft);
+ const entry=shown.find(r=>r.team===team);
+ useEffect(()=>{onGuard(dirty||busy);return()=>onGuard(false);},[dirty,busy]);
+ useEffect(()=>{let alive=true;api('content?module=link-management&key=sources:single').then(s=>{if(alive)setSource(s);}).catch(e=>{if(alive)setError(String(e));});return()=>{alive=false;};},[]);
+ function begin(){if(!canEdit||busy)return;setRows(baseline);setEditing(true);setError('');setMessage('');}
+ function cancel(){if(busy||dirty&&!window.confirm('Ungespeicherte Eingaben verwerfen?'))return;setEditing(false);setError('');setMessage('');}
+ async function save(){
+  if(!canSave)return;
+  setBusy(true);setError('');setMessage('');
+  try{
+   await api('drafts',{module:'link-management',objectKey:'sources:single',operation:op,content:{sources:rows},baseRevision:source.baseRevision,expectedVersion:draft?.version||0});
+   await refresh();setEditing(false);setMessage('Quellenentwurf gespeichert.');
+  }catch(e){setError(String(e));}finally{setBusy(false);}
+ }
+ async function discard(){
+  if(!draft||!canDiscard||busy||!window.confirm('Entwurf und ungespeicherte Änderungen verwerfen?'))return;
+  setBusy(true);setError('');setMessage('');
+  try{await api('discard-draft',{id:draft.id,expectedVersion:draft.version});await refresh();setEditing(false);setMessage('Entwurf verworfen.');}
+  catch(e){setError(String(e));}finally{setBusy(false);}
+ }
+ function adoptMissing(){
+  if(locked)return;
+  const seeds=sourceLinkRows(source.sourceSeeds);
+  setRows(old=>old.map(r=>{const seed=seeds.find(s=>s.team===r.team)!;return {...r,schedule:r.schedule||seed.schedule,table:r.table||seed.table};}));
+ }
+ return <section><div className="page-head"><h1>Quellenlinks</h1></div>
+  {error&&<p role="alert" className="notice">{error}</p>}
+  {source?<><p>Basis: {source.baseRevision||'Neues Objekt'} {draft?' · Entwurf v'+draft.version:''}</p>
+   {foreign&&<p className="notice">Fremder Entwurf · schreibgeschützt</p>}
+   {conflict&&<p className="notice">GitHub-Daten wurden seit der Entwurfserstellung geändert. Bearbeitung gesperrt; Entwurf bitte prüfen.</p>}
+   <div className="toolbar">
+    <strong>{editing&&canEdit?'Entwurfsmodus':'Lesemodus'}</strong>
+    <span>{editing&&canEdit?'Änderungen werden nur als privater Entwurf gespeichert.':canEdit?'Inhalt ist schreibgeschützt, bis du einen Entwurf bearbeitest.':'Dieser Inhalt kann derzeit nicht bearbeitet werden.'}</span>
+    {!editing&&canEdit&&<button disabled={busy} onClick={begin}>Entwurf bearbeiten</button>}
+    {editing&&<button disabled={busy} onClick={cancel}>Bearbeitung abbrechen</button>}
+   </div>
+   <div className="compact-editor">
+    <Workspace list={<WorkspaceList label="Mannschaften" selected={team} onSelect={setTeam} disabled={busy} items={shown.map(r=>({
+     id:r.team,label:teamName(r.team),detail:sourceLinkFields.filter(f=>Boolean(r[f])).length+' von 2 Quellenlinks',
+     tag:editing&&!same(r,baseline.find(b=>b.team===r.team))?'Ungespeichert':undefined,tagStyle:'changed'
+    }))}/>}>
+     {entry&&<><div className="toolbar editor-subhead"><strong>{teamName(entry.team)}</strong></div>
+      <fieldset disabled={locked} className="content-fields compact-fields">
+       {sourceLinkFields.map(f=><label className="field" key={f}>{f==='schedule'?'Spielplan':'Tabelle'}<input aria-label={entry.team+' '+f} title={entry[f]} type="url" value={entry[f]} onChange={e=>{if(!locked)setRows(old=>old.map(r=>r.team===team?{...r,[f]:e.target.value}:r));}}/></label>)}
+      </fieldset>
+     </>}
+    </Workspace>
+   </div>
+   {!valid&&editing&&<p role="alert" className="notice">Quellenlinks müssen gültige HTTPS-URLs sein oder leer bleiben.</p>}
+   <div className="toolbar panel sources-actions">
+    {canEdit&&source.sourceSeeds&&<button disabled={locked} onClick={adoptMissing}>Fehlende Quellenlinks übernehmen</button>}
+    <button className="draft-save" disabled={!canSave} onClick={save}>Entwurf speichern</button>
+    {draft&&canDiscard&&<button disabled={busy} onClick={discard}>Entwurf verwerfen</button>}
+    <DraftReadiness draft={draft} uid={uid} permissions={permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
+   </div>
+  </>:!error?<p>Inhalte werden geladen …</p>:null}
+  <p role="status">{message}</p>
+ </section>;
 }
