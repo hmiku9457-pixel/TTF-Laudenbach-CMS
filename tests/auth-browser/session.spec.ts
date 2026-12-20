@@ -626,7 +626,7 @@ test('gallery mark removes only the selected album association and saves it as a
  await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.content.albums[0].images).toEqual([other]);expect(body.content.albums[0].image_descriptions).toEqual([]);expect(body.content.albums[1]).toEqual(shared);saved={id:'00000000-0000-0000-0000-000000000075',module:'galleries',object_key:'albums:single',owner_id:user.id,operation:'update',base_revision:body.baseRevision,version:1,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
  await page.goto('/');await login(page);await sidebar(page,'Galerien').click();
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
- await page.getByRole('button',{name:/Testalbum/}).click();
+ await page.locator('.album-card .album-open').filter({hasText:'Testalbum'}).click();
  await page.getByRole('checkbox',{name:'Shared.jpg auswählen'}).check();
  await page.getByRole('button',{name:'Aus Album entfernen & Löschung vormerken (1)',exact:true}).click();
  await expect.poll(()=>marked).toBe(true);
