@@ -223,8 +223,8 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
  await expect(titleInput).toBeEnabled();
  await expect(save).toBeDisabled();
  await titleInput.fill('Ungespeicherte Änderung');await expect(save).toBeEnabled();
- page.on('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'Bearbeitung abbrechen',exact:true}).click();
+ await expect(page.getByRole('dialog')).toContainText('Ungespeicherte Änderung');await page.getByRole('button',{name:'Änderungen verwerfen',exact:true}).click();
  await expect(titleInput).toHaveValue(source.title);await expect(titleInput).toBeDisabled();expect(postCount).toBe(0);
  await edit.click();await titleInput.fill('Privater Entwurf');await save.click();
  await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
@@ -279,10 +279,24 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await first.locator('.player-row').dragTo(second.locator('.team-drop'));
  await expect(second).toContainText('Test Spieler');await expect(first).not.toContainText('Test Spieler');
  await page.getByRole('button',{name:'Test Spieler bearbeiten',exact:true}).click();await page.getByLabel('QTTR',{exact:true}).fill('975');await page.getByRole('button',{name:'Übernehmen',exact:true}).click();await page.getByRole('checkbox',{name:'Test Spieler JES'}).check();
+ await page.getByRole('button',{name:'Spielerstamm',exact:true}).click();
+ await expect(page.locator('.team-card')).toHaveCount(0);
+ await page.getByRole('checkbox',{name:'Test Spieler Inaktiv'}).check();
+ await page.getByRole('button',{name:'Spieler importieren (OCR)'}).click();
+ await page.getByLabel('Spieler OCR-Text').fill('Spieler, Test 980\nNeu, Anna 1100');
+ await page.getByRole('button',{name:'Spieler erkennen und abgleichen'}).click();
+ await page.getByRole('checkbox',{name:'Import Test Spieler übernehmen'}).check();
+ await page.getByRole('checkbox',{name:'Import Anna Neu übernehmen'}).check();
+ await page.getByRole('checkbox',{name:'Alle ausgewählten Werte und Zuordnungen anhand des Originals geprüft.'}).check();
+ await page.getByRole('button',{name:'Geprüfte Spieler übernehmen (2)'}).click();
+ await page.locator('.team-editor').getByRole('button',{name:'Mannschaften',exact:true}).click();
+ await expect(second).not.toContainText('Test Spieler');
+ await page.getByRole('checkbox',{name:'Inaktive Spieler anzeigen'}).check();await expect(second).toContainText('Test Spieler');
+ await page.getByRole('checkbox',{name:'Inaktive Spieler anzeigen'}).uncheck();await page.getByRole('textbox',{name:'Spieler suchen'}).fill('Test Spieler');await expect(second).toContainText('Test Spieler');
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
- expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:975,jes:true});
- expect(saved.content.roster.players.filter((p:any)=>p.id==='a')).toHaveLength(1);
+ expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:980,jes:true,inactive:true});
+ expect(saved.content.roster.players.filter((p:any)=>p.id==='a')).toHaveLength(1);expect(saved.content.roster.players.find((p:any)=>p.firstName==='Anna')).toMatchObject({teamId:null,qttr:1100,inactive:false});
  await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
@@ -297,7 +311,7 @@ test('navigation live preview changes locally, and list selection remains usable
  await expect(page.locator('.preview-menu')).toContainText('Neue Startseite');
  await page.locator('.workspace-item').filter({hasText:'Unser Verein'}).click();
  await expect(page.getByLabel('Ziel',{exact:false}).first()).toHaveValue('club');
- page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
+ await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();await page.getByRole('button',{name:'Änderungen verwerfen',exact:true}).click();
  await expect(page.locator('.preview-menu')).toContainText('Startseite');await expect(page.locator('.preview-menu')).not.toContainText('Neue Startseite');
  await sidebar(page,'Links').click();await expectEditorActionsAbove(page,'Links','.compact-editor');await expect(page.getByLabel('Bezeichnung')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
 });
@@ -442,7 +456,7 @@ test('ranking navigation warns for unsaved reports but not after jsonb-reordered
  for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
  await page.getByRole('checkbox',{name:'Tatsächliche vollständige Aufstellung bestätigt'}).check();await page.getByRole('button',{name:'Bericht vormerken'}).click();
  const warnings:string[]=[];page.on('dialog',d=>{warnings.push(d.message());return d.dismiss();});
- await sidebar(page,'Übersicht').click();expect(warnings).toHaveLength(1);
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('dialog')).toContainText('Spielberichte');await page.getByRole('button',{name:'Weiter bearbeiten'}).click();expect(warnings).toHaveLength(0);
  await expect(page.getByRole('heading',{name:'Ewige Rangliste',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Ranglistenentwurf gespeichert.')).toBeVisible();
@@ -452,7 +466,7 @@ test('ranking navigation warns for unsaved reports but not after jsonb-reordered
  await expect(readiness.getByRole('button',{name:'Freigabe zurückziehen',exact:true})).toBeVisible();
  await expect(readiness.locator('.draft-state')).toHaveText('Freigabebereit');
  await expect(readiness.locator('button + .draft-state')).toHaveCount(1);
- await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(warnings).toHaveLength(1);
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(warnings).toHaveLength(0);
 });
 
 test('draft review shows compact sport changes with trustworthy previous values',async({page})=>{
@@ -789,21 +803,21 @@ test('source links enter read mode without a dirty guard, retain edits across te
  await page.getByRole('textbox',{name:'Herren2 table'}).fill('https://example.invalid/h2-table');
  await expect(page.locator('.workspace-item').filter({hasText:'Herren 1'})).toContainText('Ungespeichert');
  await sidebar(page,'Übersicht').click();
- await expect.poll(()=>dialogs).toBe(1);await expect(page.getByRole('heading',{name:'Quellenlinks',exact:true})).toBeVisible();
+ await expect(page.getByRole('dialog')).toContainText('Herren 1');await expect(page.getByRole('dialog')).toContainText('Herren 2');await expect(page.getByRole('dialog')).toContainText('https://example.invalid/changed');await page.getByRole('button',{name:'Weiter bearbeiten'}).click();await expect(page.getByRole('heading',{name:'Quellenlinks',exact:true})).toBeVisible();
  await page.locator('.workspace-item').filter({hasText:'Herren 1'}).click();
  await expect(table).toHaveValue('https://example.invalid/changed');
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Quellenentwurf gespeichert.',{exact:true})).toBeVisible();
  expect(writes).toBe(1);await expect(table).toBeDisabled();
  await expect(table).toHaveValue('https://example.invalid/changed');
- await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(1);
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
  await sidebar(page,'Quellenlinks').click();await expect(table).toHaveValue('https://example.invalid/changed');await expect(table).toBeDisabled();
  await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
  await table.fill('https://example.invalid/unsaved');
- accept=true;await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
- await expect(table).toHaveValue('https://example.invalid/changed');await expect(table).toBeDisabled();expect(dialogs).toBe(2);
- await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(2);
+ await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();await expect(page.getByRole('dialog')).toContainText('https://example.invalid/unsaved');await page.getByRole('button',{name:'Änderungen verwerfen'}).click();
+ await expect(table).toHaveValue('https://example.invalid/changed');await expect(table).toBeDisabled();expect(dialogs).toBe(0);
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
 });
 
 test('source links reader can select teams but cannot edit or trigger the dirty guard',async({page})=>{
