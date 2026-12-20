@@ -97,3 +97,26 @@ test('D.4 binary files are base64 encoded into the same non-force Git commit, pu
  const r=await c.commit([...plan,binary,deletion],sha('a'),'D4 test');assert.equal(r.state,'committed');
  const tree=m.calls.find(x=>x.p.endsWith('/git/trees')&&x.m==='POST').body.tree;assert.ok(tree.some(x=>x.path===path&&x.sha===gitBlobSha(bytes)));assert.ok(tree.some(x=>x.path===old&&x.sha===null));assert.equal(m.calls.find(x=>x.m==='PATCH').body.force,false);
 });
+
+test('live confirmation accepts a verified descendant marker, not a diverged or older commit',async()=>{
+ const base=sha('a'),deployed=sha('c');
+ const m=mock();
+ let comparison={base_commit:{sha:base},merge_base_commit:{sha:base},status:'ahead',ahead_by:1,behind_by:0};
+ const client=createGitHubClient({...config,fetchImpl:async(url,opt)=>{
+  const p=new URL(url).pathname;
+  if(p.includes('/compare/')){
+   assert.equal(p,'/repos/test/test/compare/'+base+'...'+deployed);
+   return {ok:true,json:async()=>comparison};
+  }
+  return m.fetchImpl(url,opt);
+ }});
+ assert.equal(await client.containsCommit(base,base),true);
+ assert.equal(await client.containsCommit(base,deployed),true);
+ for(const invalid of [{status:'diverged',behind_by:1},{status:'behind',ahead_by:0,behind_by:1},{merge_base_commit:{sha:sha('b')}},{base_commit:{sha:sha('b')}},{ahead_by:0}]){
+  const valid=comparison;comparison={...valid,...invalid};
+  assert.equal(await client.containsCommit(base,deployed),false);comparison=valid;
+ }
+ await assert.rejects(client.containsCommit(base,'main'));
+ const offline=createGitHubClient({...config,fetchImpl:async(url,opt)=>new URL(url).pathname.includes('/compare/')?{ok:false,status:404}:m.fetchImpl(url,opt)});
+ await assert.rejects(offline.containsCommit(base,deployed));
+});

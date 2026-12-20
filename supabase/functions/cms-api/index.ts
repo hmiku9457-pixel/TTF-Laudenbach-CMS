@@ -337,19 +337,41 @@ Deno.serve(async (req)=>{
  if(se)return json({error:'Publikationskonfiguration nicht verfügbar'},500);
  const enabled=setting.value===true;
  if(route==='publications'){
-   // Only an exact matching production build marker proves deployment.
+   // A later production build can include a CMS commit plus generated follow-up commits.
+   // Never infer live status from repository main or workflow success alone.
    let live=null;try{const r=await fetch('https://www.ttf-laudenbach.de/cms-stand.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)});if(r.ok){const m=await r.json();if(m.mode==='production'&&/^[a-f0-9]{40}$/.test(m.commit))live={commit:m.commit,mode:m.mode};}}catch{/* Unknown live status is not a successful publication. */}
    if(live){const {error}=await client.rpc('cms_mark_publication_live',{p_commit:live.commit});if(error)return json({error:'Live-Status konnte nicht gespeichert werden'},500);}
-   let q=client.from('publication_jobs').select('id,actor_id,state,base_revision,commit_sha,error_code,created_at,updated_at').order('created_at',{ascending:false}).limit(100);
-   if(!rights.has('publications.read'))q=q.eq('actor_id',uid);
-   const {data,error}=await q;if(error)return json({error:'Verlauf konnte nicht geladen werden'},500);
+   const loadJobs=()=>{
+    let q=client.from('publication_jobs').select('id,actor_id,state,base_revision,commit_sha,error_code,created_at,updated_at').order('created_at',{ascending:false}).limit(100);
+    if(!rights.has('publications.read'))q=q.eq('actor_id',uid);
+    return q;
+   };
+   const initial=await loadJobs();if(initial.error)return json({error:'Verlauf konnte nicht geladen werden'},500);
+   let data=initial.data||[],runs:any[]=[];
+   if(data.some((j:any)=>j.state==='committed')){
+    try{
+     const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')!,installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')!,privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')!});
+     if(live){
+      const deployed=live.commit;
+      const pending=[...new Set<string>(data.filter((j:any)=>j.state==='committed'&&/^[a-f0-9]{40}$/.test(j.commit_sha)).map((j:any)=>j.commit_sha))];
+      let changed=false;
+      // Small batches limit parallel API requests. Failed comparisons remain pending.
+      for(let i=0;i<pending.length;i+=5){
+       const confirmed=await Promise.all(pending.slice(i,i+5).map(async commit=>({commit,included:await git.containsCommit(commit,deployed).catch(()=>false)})));
+       for(const entry of confirmed)if(entry.included){
+        const {error}=await client.rpc('cms_mark_publication_live',{p_commit:entry.commit});
+        if(error)return json({error:'Live-Status konnte nicht gespeichert werden'},500);
+        changed=true;
+       }
+      }
+      if(changed){const refreshed=await loadJobs();if(refreshed.error)return json({error:'Verlauf konnte nicht geladen werden'},500);data=refreshed.data||[];}
+     }
+     if(data.some((j:any)=>j.state==='committed'))runs=(await Promise.all(['deploy-pages.yml','ranglisten-screenshot-import.yml'].map(n=>git.workflowRuns(n,30).catch(()=>[])))).flat();
+    }catch{/* Failed repository verification never marks a job as live. */}
+   }
    let last=client.from('publication_jobs').select('id,commit_sha,updated_at').eq('state','published').order('updated_at',{ascending:false}).limit(1);
    if(!rights.has('publications.read'))last=last.eq('actor_id',uid);
    const {data:lastPublished,error:lastError}=await last;if(lastError)return json({error:'Verlauf konnte nicht geladen werden'},500);
-   let runs:any[]=[];
-   if((data||[]).some((j:any)=>j.state==='committed')){
-    try{const git=createGitHubClient({owner:'hmiku9457-pixel',repo:'TTF-Laudenbach',appId:Deno.env.get('CMS_GITHUB_APP_ID')!,installationId:Deno.env.get('CMS_GITHUB_INSTALLATION_ID')!,privateKey:Deno.env.get('CMS_GITHUB_PRIVATE_KEY')!});await git.head();runs=(await Promise.all(['deploy-pages.yml','ranglisten-screenshot-import.yml'].map(n=>git.workflowRuns(n,30).catch(()=>[])))).flat();}catch{/* Deployment status remains unknown. */}
-   }
    return json({enabled,live,lastPublished:lastPublished?.[0]||null,jobs:(data||[]).map((j:any)=>{const run=runs.find(r=>r.head===j.commit_sha);return {...j,liveVerified:j.state==='published',deploymentStatus:run?.conclusion||run?.status||null,deploymentRunId:run?.id||null};})});
  }
  let b;try{b=await body(req);}catch{return json({error:'Ungültige Anfrage'},400);}

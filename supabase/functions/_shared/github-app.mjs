@@ -81,6 +81,13 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   return /^assets\/data\/(?:spiele|tabelle)(?:Herren[1-5]|Jugend[12])\.json$/.test(path)||['assets/data/spieleStartseite.json','assets/data/startseiteSpiele.json','content/site/sport-overrides.json','content/site/sources.json','assets/data/spielerHerren.json','assets/data/spielerJugend19.json'].includes(path)||/^(content\/news\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/custom-pages\/[a-z0-9][a-z0-9_-]{0,119}\.md|content\/site\/(albums|navigation|links|teams|club|training|membership|sponsors|documents|newsletter|layouts|settings|legal)\.json|content\/(screenshot-import|ranglisten-import)\/aktuell\.json)$/.test(path);
  }
  async function head(){const r=await call('/git/ref/heads/main','GET',undefined,'head');if(!sha(r.object?.sha))throw new GitHubAppError('head');return r.object.sha;}
+ // Verify ancestry against the observed deployed SHA, never against main alone.
+ async function containsCommit(base,deployed){
+  if(!sha(base)||!sha(deployed))throw Error('Invalid commit reference');
+  if(base===deployed)return true;
+  const r=await call('/compare/'+base+'...'+deployed+'?per_page=1','GET',undefined,'publication_compare');
+  return r.base_commit?.sha===base&&r.merge_base_commit?.sha===base&&r.status==='ahead'&&r.behind_by===0&&Number.isInteger(r.ahead_by)&&r.ahead_by>0;
+ }
  async function read(path,ref){
   if(!(allowedPath(path)||['assets/data/links.json','assets/data/ewigeRangliste.json','content/ewige-rangliste/aktiver-master.json'].includes(path)||/^content\/ewige-rangliste\/(?:delta|saison-archiv)\/20\d{2}-\d{2}\.json$/.test(path))||!sha(ref))throw Error('Invalid file reference');
   try{const r=await call('/contents/'+path.split('/').map(encodeURIComponent).join('/')+'?ref='+ref,'GET',undefined,'read');if(r.type!=='file'||!sha(r.sha)||r.encoding!=='base64'||typeof r.content!=='string')throw new GitHubAppError('read');return {sha:r.sha,text:Buffer.from(r.content,'base64').toString('utf8')};}
@@ -168,5 +175,5 @@ export function createGitHubClient({owner,repo,appId,installationId,privateKey,f
   const date=entries?.[0]?.commit?.committer?.date;
   return typeof date==='string'&&Number.isFinite(Date.parse(date))?date:null;
  }
- return {head,read,listCollection,listMedia,mediaUsage,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange};
+ return {head,read,listCollection,listMedia,mediaUsage,prepare,checkWriteAccess,commit,workflowRuns,lastDataChange,containsCommit};
 }
