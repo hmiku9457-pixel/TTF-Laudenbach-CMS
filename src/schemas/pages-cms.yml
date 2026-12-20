@@ -227,6 +227,13 @@ content:
           time: true
           format: "yyyy-MM-dd'T'HH:mm"
           step: 60
+      - name: expires_at
+        label: Enddatum
+        type: date
+        required: false
+        description: "Bis einschließlich dieses Datums sichtbar. Leer lassen für unbegrenzte Sichtbarkeit."
+        options:
+          format: "yyyy-MM-dd"
       - name: summary
         label: Kurzbeschreibung
         type: text

@@ -188,3 +188,10 @@ test('D.4 public deletion rejects references, incomplete scans and obsolete blob
  await assert.rejects(planMediaDeletion({...git,mediaUsage:async()=>({complete:true,locations:['content/site/albums.json']})},a,mark,[]),/verwendet/);
  await assert.rejects(planMediaDeletion(git,a,{...mark,source_blob_sha:a},[]),/geändert/);
 });
+
+test('news expiration is optional, inclusive and cannot precede publication',async()=>{
+ const {validateEditorial}=await import('../supabase/functions/_shared/editorial-validation.mjs');
+ const d={object_key:'news:test',content:{title:'Test',publish_at:'2026-12-19T13:00',image:'test.jpg',image_alt:'Test',sections:[{type:'text',alignment:'left',body:'Test'}]}};
+ for(const expires_at of [undefined,'','2026-12-19','2026-12-20'])assert.doesNotThrow(()=>validateEditorial({...d,content:{...d.content,expires_at}}));
+ for(const expires_at of ['2026-12-18','2026-02-30','invalid','2026-12-20T12:00'])assert.throws(()=>validateEditorial({...d,content:{...d.content,expires_at}}),/Enddatum/);
+});
