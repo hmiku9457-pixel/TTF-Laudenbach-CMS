@@ -333,3 +333,10 @@ button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88
 .cms-main .kpi-card.kpi-warning small,.cms-main .kpi-card.kpi-warning strong,.cms-main .kpi-card.kpi-warning .kpi-arrow{color:#85500f}
 .cms-main .kpi-card.kpi-warning.kpi-interactive:hover{background:#fcecc9;border-color:#bd8429}
 @media(max-width:720px){.cms-main .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Paket 2.5.2 – sortierbare Datenfelder im Spielerstamm */
+.cms-main .player-master-table .player-sort-header{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;padding:4px 0!important;border:0;border-radius:3px;background:transparent;color:inherit;font-size:inherit;font-weight:600;text-align:left;white-space:nowrap;cursor:pointer}
+.cms-main .player-master-table .player-sort-header span{color:#72808b;font-size:.86em}
+.cms-main .player-master-table .player-sort-header:hover,.cms-main .player-master-table .player-sort-header.active{color:#2167b1}
+.cms-main .player-master-table .player-sort-header.active span{color:#2167b1}
+.cms-main .player-master-table .player-sort-header:focus-visible{outline:2px solid #2167b1;outline-offset:2px}

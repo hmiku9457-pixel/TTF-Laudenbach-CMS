@@ -63,3 +63,20 @@ test('Q-TTR refinement isolates the score cell and accepts only agreeing reading
  assert.equal(parsePlayerRows(refined).rows[0].qttr,'1162');
  assert.equal(parameters.at(-1).tessedit_char_whitelist,'');
 });
+
+import {sortMasterPlayers} from '../src/components/player-sort.mjs';
+test('Spielerstamm sortiert alle fünf Datenfelder in beide Richtungen, ohne Meldungen zu verändern',()=>{
+ const players=[
+  {id:'a',firstName:'Zoe',lastName:'Meier',qttr:950,jes:true,inactive:false,teamId:'herren1'},
+  {id:'b',firstName:'Anna',lastName:'Zorn',qttr:1200,inactive:true,teamId:'herren2'},
+  {id:'c',firstName:'Ben',lastName:'Abel',qttr:null,teamId:null}
+ ];
+ const original=JSON.stringify(players);
+ const order=(key,dir)=>sortMasterPlayers(players,key,dir).map(p=>p.id).join('');
+ assert.equal(order('firstName','asc'),'bca');assert.equal(order('firstName','desc'),'acb');
+ assert.equal(order('lastName','asc'),'cab');assert.equal(order('lastName','desc'),'bac');
+ assert.equal(order('qttr','asc'),'abc');assert.equal(order('qttr','desc'),'bac');
+ assert.equal(order('jes','asc'),'cba');assert.equal(order('jes','desc'),'acb');
+ assert.equal(order('inactive','asc'),'cab');assert.equal(order('inactive','desc'),'bca');
+ assert.equal(JSON.stringify(players),original);
+});

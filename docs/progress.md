@@ -216,3 +216,6 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Kompakte responsive Kennzahlenreihe auf der Übersicht; positive Warnanzahlen und gesperrte Veröffentlichung werden visuell hervorgehoben. Mannschafts-Freigabestatus folgt dem Freigabebutton.
 - Spieler-OCR versteht die Q-TTR-Rangliste (Rang, D-Rang, Spielermarker, Verein, Q-TTR, Statussymbol). Eindeutig unleserliche Q-TTR-Zellen werden anhand ihrer Bildposition vergrößert und zweimal numerisch erkannt. Abweichende Ergebnisse bleiben zur manuellen Prüfung offen. Sammelauswahl nur für geänderte, eindeutig zugeordnete Spieler; Prüfung vor Übernahme bleibt zwingend.
 - Bereitgestellter Screenshot lokal mit denselben Tesseract-Modellen und äquivalenter Bildausschnittverarbeitung getestet: alle 23 Spieler und QTTR-Werte korrekt erkannt. Screenshot wurde nicht ins Repository übernommen.
+
+## 20.12.2026 – Paket 2.5.2
+- Spielerstamm: alle fünf Datenspalten (Vorname, Nachname, QTTR, JES, Inaktiv) per Spaltenkopf auf-/absteigend sortierbar, auch im Lesemodus. Deutsche Namenssortierung, leere QTTR-Werte immer zuletzt, aktive Richtung sichtbar. Nur die Darstellung wird sortiert; Mannschaftsmeldungen und gespeicherter Entwurf bleiben unverändert.

@@ -877,3 +877,27 @@ test('Paket 2.5.1 dashboard shows seven compact desktop cards and highlights onl
  await expect.poll(()=>cards.first().evaluate(e=>e.getBoundingClientRect().height)).toBeLessThan(85);
  await page.setViewportSize({width:390,height:844});await expect.poll(()=>grid.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
 });
+
+test('Spielerstamm column sorting works in read and edit mode without changing the saved roster',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['teams.read','teams.update']});
+ const roster={version:1,sourceRevisions:{adult:'a'.repeat(40),youth:'b'.repeat(40)},teams:[{id:'herren1',name:'Herren 1',captain:'',captainId:null}],players:[
+  {id:'a',firstName:'Zoe',lastName:'Meier',qttr:950,jes:true,teamId:'herren1'},
+  {id:'b',firstName:'Anna',lastName:'Zorn',qttr:1200,inactive:true,teamId:'herren1'},
+  {id:'c',firstName:'Ben',lastName:'Abel',qttr:null,teamId:null}
+ ]};
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'c'.repeat(40),content:{},rosterSeed:roster,body:''}}));
+ await page.goto('/');await login(page);await sidebar(page,'Mannschaften').click();await page.getByRole('button',{name:'Spielerstamm',exact:true}).click();
+ const table=page.locator('.player-master-table');
+ const order=()=>table.locator('tbody input[aria-label^="Vorname "]').evaluateAll(els=>els.map(e=>(e as HTMLInputElement).value).join(','));
+ const check=async(label:string,first:string,second:string)=>{const button=table.getByRole('button',{name:label+' sortieren',exact:true});await button.click();await expect.poll(order).toBe(first);await button.click();await expect.poll(order).toBe(second);};
+ await expect.poll(order).toBe('Ben,Zoe,Anna');await expect(table.getByRole('textbox',{name:'Vorname a'})).toBeDisabled();
+ await check('Vorname','Anna,Ben,Zoe','Zoe,Ben,Anna');
+ await check('Nachname','Ben,Zoe,Anna','Anna,Zoe,Ben');
+ await check('QTTR','Anna,Zoe,Ben','Zoe,Anna,Ben');
+ await check('JES','Zoe,Ben,Anna','Ben,Anna,Zoe');
+ await check('Inaktiv','Anna,Ben,Zoe','Ben,Zoe,Anna');
+ await expect(table.getByRole('columnheader',{name:/Inaktiv/})).toHaveAttribute('aria-sort','ascending');
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await expect(table.getByRole('textbox',{name:'Vorname a'})).toBeEnabled();
+ await check('QTTR','Anna,Zoe,Ben','Zoe,Anna,Ben');await expect(page.getByRole('button',{name:'Entwurf speichern',exact:true})).toBeDisabled();
+ await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).not.toBeVisible();
+});
