@@ -166,6 +166,7 @@ test('read-only News loads collection, opens first entry, keeps publication disa
  await page.goto('/');await login(page);
  await page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name:'News',exact:true}).click();
  await expect(page.getByText('2 Einträge aus GitHub geladen.')).toBeVisible();
+ await expectEditorActionsAbove(page,'News','.workspace');
  await expect(page.locator('.workspace-item').filter({hasText:'beispiel-eins'})).toHaveAttribute('aria-pressed','true');
  const first=page.getByRole('textbox',{name:'Titel',exact:true});
  await expect(first).toBeVisible();
@@ -232,6 +233,15 @@ test('editor must deliberately enter draft mode; cancel or save returns to read-
 
 const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'*'};
 const sidebar=(page:Page,name:string)=>page.getByRole('navigation',{name:'Hauptnavigation'}).getByRole('button',{name,exact:true});
+async function expectEditorActionsAbove(page:Page,title:string,selector:string){
+ const header=page.locator('.editor-header'),actions=header.getByRole('group',{name:'Entwurfsaktionen'}),area=page.locator(selector).first();
+ await expect(header.locator('.editor-title h1')).toHaveText(title);
+ await expect(actions.getByRole('button',{name:'Entwurf speichern',exact:true})).toBeVisible();
+ await expect(area).toBeVisible();
+ const a=await actions.boundingBox(),b=await area.boundingBox();
+ expect(a&&b&&a.y+a.height<=b.y).toBeTruthy();
+}
+
 test('collapse navigation, filter draft list and open foreign draft read-only',async({page})=>{
  await mockAuth(page,{mustChange:false,permissions:['news.read','news.update','news.publish','news.publish_others']});
  const revision='b'.repeat(40);
@@ -260,6 +270,7 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.module).toBe('teams');expect(body.expectedVersion).toBe(0);saved={id:'team-draft',owner_id:user.id,module:'teams',object_key:'teams:single',operation:'update',version:1,base_revision:body.baseRevision,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
  await page.goto('/');await login(page);await sidebar(page,'Mannschaften').click();
  const first=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 1'})}),second=page.locator('.team-card').filter({has:page.getByRole('heading',{name:'Herren 2'})});
+ await expectEditorActionsAbove(page,'Mannschaften','.team-workspace');
  await expect(first).toContainText('Test Spieler');await expect(page.getByRole('button',{name:'+ Spieler hinzufügen',exact:true})).toBeEnabled();await page.getByRole('button',{name:'+ Spieler hinzufügen',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('button',{name:'Schließen',exact:true}).click();
  await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
  await first.locator('.player-row').dragTo(second.locator('.team-drop'));
@@ -277,6 +288,7 @@ test('navigation live preview changes locally, and list selection remains usable
  await page.route(origin+'/functions/v1/cms-api/content?*',r=>{const key=new URL(r.request().url()).searchParams.get('key');return r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:key==='navigation:single'?{menu:[{target:'home'},{target:'club'}],footer:[{target:'contact'}],copyright:'Verein',show_sponsors:true}:{tt:[{name:'Test',url:'https://example.invalid'}],sports:[],other:[]},body:''}});});
  await page.goto('/');await login(page);await sidebar(page,'Navigation').click();
  await expect(page.locator('.preview-menu')).toContainText('Startseite');
+ await expectEditorActionsAbove(page,'Navigation','.compact-editor');
  await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
  await page.getByLabel('Eigene Beschriftung (optional)').fill('Neue Startseite');
  await expect(page.locator('.preview-menu')).toContainText('Neue Startseite');
@@ -284,7 +296,7 @@ test('navigation live preview changes locally, and list selection remains usable
  await expect(page.getByLabel('Ziel',{exact:false}).first()).toHaveValue('club');
  page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
  await expect(page.locator('.preview-menu')).toContainText('Startseite');await expect(page.locator('.preview-menu')).not.toContainText('Neue Startseite');
- await sidebar(page,'Links').click();await expect(page.getByLabel('Bezeichnung')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
+ await sidebar(page,'Links').click();await expectEditorActionsAbove(page,'Links','.compact-editor');await expect(page.getByLabel('Bezeichnung')).toBeDisabled();await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
 });
 
 test('password reset result appears beside the selected account action and does not submit form',async({page})=>{
@@ -306,6 +318,7 @@ test('schedule OCR text correction shows original screenshot and marks changed t
  const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row,unchanged]:[]}]));
  await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
  await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();
+ await expectEditorActionsAbove(page,'Spielpläne','.workspace');
  await expect(page.locator('.sport-schedules th')).toHaveText(['Datum','Uhrzeit','Heim','Gast','Spielort']);
  await expect(page.locator('.sport-schedules tbody tr').first().getByRole('textbox',{name:/Datum/})).toHaveValue(row.datum);
  await expect(page.locator('.sport-schedules tbody tr').first()).not.toContainText(row.datum);
@@ -335,6 +348,7 @@ test('ranking displays full preview and stages a report from an own score draft'
  await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),ranking:{saison:'2026/27',begegnungen:[fixture],spieler:players.map(name=>({name,eligible:true})),standings:players.map((name,i)=>({name,rang:i+1,spiele:10-i}))},resultOverlay:{results:{'fixture-one':'9:4'},warning:''}}}));
  await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
  const preview=page.locator('.ranking-preview');
+ await expectEditorActionsAbove(page,'Ewige Rangliste','.ranking-workspace');
  await expect(preview).toContainText('Anna Beispiel');
  await expect(preview.getByRole('heading')).toHaveCSS('color','rgb(23, 35, 49)');
  await expect(preview.getByRole('table')).toHaveCSS('color','rgb(23, 35, 49)');
@@ -390,6 +404,7 @@ test('ranking jumps to the exact missing result and overdue tags disappear on en
  await page.getByRole('button',{name:/TTF Laudenbach III – TSV Beispiel/}).click();
  await page.getByRole('button',{name:'Ergebnis erfassen',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Ergebnisse',exact:true})).toBeVisible();
+ await expectEditorActionsAbove(page,'Ergebnisse','.workspace');
  const team=page.locator('.workspace-item').filter({hasText:'Herren 3'}),card=page.locator('.result-card.result-target');
  await expect(team).toHaveAttribute('aria-pressed','true');await expect(team).toContainText('1 Ergebnis fehlt');
  await expect(card).toContainText('TSV Beispiel');await expect(card).toHaveClass(/result-missing/);
@@ -637,6 +652,7 @@ test('gallery mark removes only the selected album association and saves it as a
  await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:{albums:[album,shared]},body:''}}));
  await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.content.albums[0].images).toEqual([other]);expect(body.content.albums[0].image_descriptions).toEqual([]);expect(body.content.albums[1]).toEqual(shared);saved={id:'00000000-0000-0000-0000-000000000075',module:'galleries',object_key:'albums:single',owner_id:user.id,operation:'update',base_revision:body.baseRevision,version:1,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
  await page.goto('/');await login(page);await sidebar(page,'Galerien').click();
+ await expectEditorActionsAbove(page,'Galerien','.gallery-workspace');
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
  await page.locator('.album-card .album-open').filter({hasText:'Testalbum'}).click();
  await page.getByRole('checkbox',{name:'Shared.jpg auswählen'}).check();
@@ -683,11 +699,13 @@ test('UI-2 removes duplicate navigation, uses compact table columns and stacked 
  await expect(page.locator('.sidebar-bottom .release-status')).toContainText('Live-Veröffentlichung gesperrt');
  await expect(page.locator('.cms-main .banner')).toHaveCount(0);
  await sidebar(page,'Tabellen').click();
+ await expectEditorActionsAbove(page,'Tabellen','.workspace');
  await expect(page.locator('.sport-tables th')).toHaveText(['Rang','Mannschaft','Partien','S','U','N','Spiele','Differenz','Punkte']);
  await expect(page.locator('.sport-cell-rang .computed-value')).toHaveText('1');
  await expect(page.locator('.sport-cell-rang input')).toHaveCount(0);
  await expect(page.locator('.sport-col-siege')).toHaveCSS('width','43px');
  await sidebar(page,'Quellenlinks').click();
+ await expectEditorActionsAbove(page,'Quellenlinks','.compact-editor');
  const schedule=page.getByRole('textbox',{name:'Herren1 schedule'}),table=page.getByRole('textbox',{name:'Herren1 table'});
  await expect(schedule).toHaveValue(sources[0].schedule);
  await expect(table).toHaveValue(sources[0].table);
@@ -787,4 +805,29 @@ test('source links reader can select teams but cannot edit or trigger the dirty 
  await expect(page.getByRole('textbox',{name:'Jugend1 table'})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
  await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(dialogs).toBe(0);
+});
+
+
+test('UI-2.3 website text editor keeps subsection navigation and draft toolbar above the canvas',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await mockAuth(page,{mustChange:false,permissions:['pages.read','pages.update']});
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:{intro:'Testtext',board:[]},body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/collection?*',r=>r.fulfill({headers:cors,json:{items:['beispiel']}}));
+ await page.goto('/');await login(page);await sidebar(page,'Webseitentexte').click();
+ await expectEditorActionsAbove(page,'Webseitentexte','.canvas-website');
+ const header=page.locator('.editor-header'),nav=header.locator('.editor-section-navigation');
+ await expect(nav.getByRole('button',{name:'Unser Verein',exact:true})).toHaveClass(/chosen/);
+ await expect(header.locator('.editor-metadata')).toContainText('Basis: bbbbbbb');
+ await expect(header.getByText('Lesemodus',{exact:true})).toBeVisible();
+ await header.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await expect(header.getByText('Entwurfsmodus',{exact:true})).toBeVisible();
+ await header.getByRole('button',{name:'Bearbeitung abbrechen'}).click();
+ await expect(header.getByText('Lesemodus',{exact:true})).toBeVisible();
+ const next=nav.getByRole('button').nth(1);
+ await next.click();await expect(next).toHaveClass(/chosen/);
+ await expectEditorActionsAbove(page,'Webseitentexte','.canvas-website');
+ // At mobile widths both the metadata and the action controls wrap instead of overlapping.
+ await page.setViewportSize({width:390,height:844});
+ await expectEditorActionsAbove(page,'Webseitentexte','.canvas-website');
+ await expect.poll(()=>header.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
 });

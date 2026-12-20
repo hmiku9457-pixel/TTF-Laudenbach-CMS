@@ -228,16 +228,23 @@ button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88
 .release-status.locked .release-dot{background:#ffcb6e}
 .nav-collapsed .release-status{justify-content:center;padding:8px 4px}
 .sidebar-bottom .version{margin-top:-4px;padding:0 3px}
-.sources-actions{gap:6px;margin-bottom:8px}
-.ranking-title{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px 14px;margin-bottom:8px}
-.cms-main .ranking-title h1{margin:0}
-.ranking-indicators,.ranking-fixture-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.ranking-indicators .tag,.ranking-fixture-tags .tag{font-weight:550}
-.ranking-actions{padding:7px 0;border-bottom:1px solid var(--border);gap:6px;margin-bottom:8px}
-.ranking-actions>label{display:flex;align-items:center;gap:6px;max-width:100%}
-.ranking-actions>label select{min-width:0;max-width:100%}
-.ranking-actions .draft-readiness{border:0;padding:0;margin:0;gap:6px}
-.ranking-actions .draft-readiness p{margin:2px 0}
+/* Shared production editor header: title, metadata, one compact action card. */
+.editor-header{margin-bottom:10px;min-width:0}
+.editor-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;min-width:0}
+.cms-main .editor-title h1{margin:0;line-height:1.35}
+.editor-metadata,.ranking-fixture-tags{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+.editor-metadata .tag{font-size:.76rem;padding:3px 7px;line-height:1.3;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.editor-metadata .editor-mode{font-weight:650}
+.editor-metadata .editor-record{max-width:320px}
+.ranking-fixture-tags .tag{font-weight:550}
+.editor-section-navigation{margin-top:8px}
+.editor-section-navigation .compact-tabs{margin:0}
+.cms-main .editor-actions{margin:8px 0 0;padding:9px 10px;gap:6px}
+.cms-main .editor-actions button,.cms-main .editor-actions select{min-height:34px}
+.editor-actions .draft-readiness{border:0;padding:0;margin:0;gap:6px;min-width:0}
+.editor-actions .draft-readiness p{margin:2px 0}
+.editor-actions>label{display:flex;align-items:center;gap:6px;max-width:100%}
+.editor-actions>label select{min-width:0;max-width:100%}
 .ranking-team-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:3px 0}
 .ranking-team-head a{color:#285d91;font-size:.78rem}
 .ranking-fixture-tags{margin-top:5px}
@@ -296,8 +303,7 @@ button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88
 @media(max-width:720px){
  .result-card-match{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 60px}
  .draft-review-layout .draft-row>div:last-child{justify-content:flex-start}
- .ranking-actions>label{flex-wrap:wrap}
- .ranking-actions .draft-readiness{flex-wrap:wrap}
- .ranking-indicators .tag{white-space:normal}
+ .editor-actions>label{flex-wrap:wrap}
+ .editor-actions .draft-readiness{flex-wrap:wrap}
  .nav-collapsed .release-status{justify-content:flex-start}
 }

@@ -13,6 +13,7 @@ import {CompactEditor} from '../components/CompactEditors';
 import {ProductionSports,ProductionRanking,ProductionLinks,type ResultTarget} from './ProductionSports';
 import {DraftReview,type ReviewDraft} from '../components/DraftReview';
 import {DraftReadiness} from '../components/DraftReadiness';
+import {EditorHeader} from '../components/EditorHeader';
 import {AuditLog} from '../components/AuditLog';
 import {Operations} from '../components/Operations';
 import {TeamEditor} from '../components/TeamEditor';
@@ -21,7 +22,7 @@ type Draft=ReviewDraft;
 type Source={exists:boolean;baseRevision:string|null;content:any;body:string;rosterSeed?:any};
 type Me={profile:{id:string;display_name:string;active:boolean;must_change_password:boolean};permissions:string[]};
 function canonical(value:any):string{return JSON.stringify(value,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);}
-function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraft,onGuard}:{collection:Collection;me:Me;drafts:Draft[];refresh:()=>Promise<void>;initialRecord?:string;openedDraft?:string;onGuard:(dirty:boolean)=>void}){
+function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraft,onGuard,sectionNavigation}:{collection:Collection;me:Me;drafts:Draft[];refresh:()=>Promise<void>;initialRecord?:string;openedDraft?:string;onGuard:(dirty:boolean)=>void;sectionNavigation?:React.ReactNode}){
 
  const module=moduleFor(collection),isCollection=collection.type==='collection',fields=collection.fields||[];
  const [records,setRecords]=useState<string[]>([]),[collectionLoading,setCollectionLoading]=useState(isCollection),[collectionError,setCollectionError]=useState('');
@@ -95,35 +96,35 @@ function ProductionEditor({collection,me,drafts,refresh,initialRecord,openedDraf
    catch(e){setError(String(e));}finally{setBusy(false);}
  }
 
- const editor=<>
+ const header=<>
+  <EditorHeader title={moduleLabel(module)} navigation={sectionNavigation} revision={source?.baseRevision} version={source?draft?.version:undefined} mode={source?(editing&&canEdit?'edit':'read'):undefined}
+   meta={source&&isCollection&&record?<span className="tag editor-record" title={record}>{data.title||record}</span>:undefined}
+   actions={source?<>
+       {!editing&&canEdit&&<button disabled={busy} onClick={()=>{setEditing(true);setError('');setMessage('');}}>{source.exists||draft?'Entwurf bearbeiten':'Entwurf erstellen'}</button>}
+       {editing&&<button disabled={busy} onClick={cancelEditing}>Bearbeitung abbrechen</button>}
+       <button className="draft-save" disabled={locked||!dirty||(module==='teams'&&errors.length>0)} onClick={()=>save(operation)}>Entwurf speichern</button>
+       {isCollection&&!foreignDraft&&source.exists&&has('delete')&&<button disabled={busy||conflict||draft?.operation==='delete'} onClick={()=>{if(window.confirm('Löschung nur als privaten Entwurf vormerken?'))save('delete');}}>Löschung vormerken</button>}
+       {draft&&canDiscard&&<button disabled={busy} onClick={discardDraft}>Entwurf verwerfen</button>}
+       <DraftReadiness draft={draft} uid={me.profile.id} permissions={me.permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
+   </>:undefined}/>
    {isCollection&&(collectionError?<p role="alert" className="notice">{collectionError}</p>:<p role="status" className="muted">{collectionLoading?'GitHub-Einträge werden geladen …':records.length===0?'Keine bestehenden Einträge in GitHub vorhanden.':records.length+' '+(records.length===1?'Eintrag':'Einträge')+' aus GitHub geladen.'}</p>)}
    {error&&<p role="alert" className="notice">{error}</p>}
    {conflict&&<p className="notice">GitHub-Daten wurden seit der Entwurfserstellung geändert. Kein Speichern/Publizieren ohne erneute Konfliktprüfung. Entwurf kann verworfen werden.</p>}
-   {source?<><p>Basis: {source.baseRevision||'Neues Objekt'} {draft?' · Entwurf v'+draft.version:''}</p>
+  {source&&<>
      {foreignDraft&&<p className="notice">Fremder Entwurf · schreibgeschützt</p>}
      {draft?.operation==='delete'&&<p className="notice">Löschentwurf gespeichert.</p>}
-     <div className="toolbar">
-       <strong>{editing&&canEdit?'Entwurfsmodus':'Lesemodus'}</strong>
-       {editing&&canEdit?<span>Änderungen werden nur als privater Entwurf gespeichert.</span>:<span>{canEdit?'Inhalt ist schreibgeschützt, bis du einen Entwurf bearbeitest.':'Dieser Inhalt kann derzeit nicht bearbeitet werden.'}</span>}
-       {!editing&&canEdit&&<button disabled={busy} onClick={()=>{setEditing(true);setError('');setMessage('');}}>{source.exists||draft?'Entwurf bearbeiten':'Entwurf erstellen'}</button>}
-       {editing&&<button disabled={busy} onClick={cancelEditing}>Bearbeitung abbrechen</button>}
-     </div>
+  </>}
+  {message&&<p role="status">{message}</p>}
+ </>;
+ const editor=<>{source?<>
      {module==='galleries'?<GalleryEditor data={data} liveData={source.content} locked={locked} onChange={setData}/>:module==='news'||module==='pages'?<EditorialCanvas collection={collection} data={data} locked={locked} onChange={value=>{if(!locked)setData(value);}}/>:module==='teams'&&data.roster?<TeamEditor roster={data.roster} locked={locked} quickEditable={canEdit&&!busy} onQuickChange={roster=>{if(canEdit&&!busy){setEditing(true);setData({...data,roster});}}} onChange={roster=>{if(!locked)setData({...data,roster});}}/>:module==='links'||module==='navigation'?<CompactEditor fields={fields} data={data} locked={locked} navigation={module==='navigation'} onChange={value=>{if(!locked)setData(value);}}/>:<fieldset className="panel content-fields" disabled={locked}>
        <legend>Inhalte{locked?' (schreibgeschützt)':''}</legend>
        <Fields mode="production" fields={fields} value={data} onChange={value=>{if(!locked)setData(value);}}/>
      </fieldset>}
      {source.body&&<details className="panel"><summary>Bestehender Legacy-Markdown-Body (unverändert)</summary><pre>{source.body}</pre></details>}
      {errors.length>0&&editing&&<details className="panel"><summary>{errors.length} Validierungshinweise{module==='teams'?' (vor dem Speichern korrigieren)':' (Entwürfe dürfen unvollständig sein)'}</summary><ul>{errors.map((e,i)=><li key={i}>{e}</li>)}</ul></details>}
-     <div className="toolbar panel">
-       <button className="draft-save" disabled={locked||!dirty||(module==='teams'&&errors.length>0)} onClick={()=>save(operation)}>Entwurf speichern</button>
-       {isCollection&&!foreignDraft&&source.exists&&has('delete')&&<button disabled={busy||conflict||draft?.operation==='delete'} onClick={()=>{if(window.confirm('Löschung nur als privaten Entwurf vormerken?'))save('delete');}}>Löschung vormerken</button>}
-       {draft&&canDiscard&&<button disabled={busy} onClick={discardDraft}>Entwurf verwerfen</button>}
-       <DraftReadiness draft={draft} uid={me.profile.id} permissions={me.permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
-     </div>
-     <p role="status">{message}</p>
-   </>:record&&!error?<p>Inhalte werden geladen …</p>:null}
- </>;
- return <DraftMediaPreview draftId={foreignDraft&&stagedReferences(foreignDraft.content).has?foreignDraft.id:undefined}><section><div className="page-head"><h1>{collection.label}</h1></div>
+   </>:record&&!error?<p>Inhalte werden geladen …</p>:null}</>;
+ return <DraftMediaPreview draftId={foreignDraft&&stagedReferences(foreignDraft.content).has?foreignDraft.id:undefined}><section>{header}
  {isCollection?<Workspace list={<WorkspaceList label="Einträge" selected={record} disabled={busy||collectionLoading||Boolean(foreignDraft)} onSelect={choose} items={ownItems.map(r=>{const d=drafts.find(d=>d.owner_id===me.profile.id&&d.object_key===collection.name+':'+r&&d.module===module);return {id:r,label:d?.content?.title||r.replace(/[-_]/g,' '),detail:r,tag:d?'Entwurf':undefined};})} extra={has('create')&&!foreignDraft&&<div className="new-entry"><input aria-label="Neuer Slug" value={newRecord} onChange={e=>setNewRecord(e.target.value.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/\s+/g,'-'))} placeholder="Titel / Dateiname"/><button type="button" disabled={busy||collectionLoading||!/^[a-z0-9][a-z0-9_-]{0,119}$/.test(newRecord)||ownItems.includes(newRecord)} onClick={()=>{choose(newRecord);setNewRecord('');}}>+ Neuer Eintrag</button></div>}/>}>{editor}</Workspace>:editor}</section></DraftMediaPreview>;
 }
 const navGroups=[
@@ -167,5 +168,5 @@ export function Production({me,onSignOut,onPasswordChanged}:{me:Me;onSignOut:()=
  {page==='dashboard'?<><div className="page-head"><div><h1>Übersicht</h1><p>Angemeldet als {me.profile.display_name||'CMS-Benutzer'}.</p></div><button onClick={()=>{refresh().catch(()=>{});setDashboardRefresh(v=>v+1);}}>Aktualisieren</button></div><div className="kpi-grid">
  {[['Eigene Entwürfe',mine.length,()=>{setDraftFilter('own');go('drafts');}],['Sichtbare Entwürfe',drafts.length,()=>{setDraftFilter('all');go('drafts');}],['Freigabebereite Entwürfe',drafts.filter(d=>d.ready_for_publication).length,()=>{setDraftFilter('all');go('drafts');}],[canAdmin?'Aktive Benutzer':'Redaktionsbereiche',canAdmin?(activeUsers??'—'):visibleModules.length,null],['Veröffentlichungen',releaseEnabled?'Freigegeben':'Gesperrt',null],...(me.permissions.includes('results.read')?[['Fehlende Ergebnisse',missingScores??'—',()=>go('results')]]:[]),...(me.permissions.includes('ranking.read')?[['Offene Spielberichte',missingReports??'—',()=>go('ranking')]]:[])].map(([label,value,action])=>action?<button className="kpi-card kpi-interactive" key={String(label)} onClick={action as ()=>void}><small>{label as string}</small><strong>{ready?String(value):'…'}</strong><span className="kpi-arrow" aria-hidden="true">↗</span></button>:<div className="kpi-card" key={String(label)}><small>{label as string}</small><strong className={typeof value==='string'?'kpi-text':''}>{String(value)}</strong></div>)}</div>
  <Operations permissions={me.permissions} refreshKey={dashboardRefresh} publication={publication} onDrafts={()=>{setDraftFilter('all');go('drafts');}}/>
- </>:page==='password'?<PasswordChange onDone={onPasswordChanged}/>:page==='administration'&&canAdmin?<Administration actorId={me.profile.id}/>:page==='audit'&&allowed('audit')?<AuditLog key={visit} permissions={me.permissions}/>:page==='media'&&allowed('media')?<ProductionMedia/>:page==='drafts'?<DraftReview key={visit+draftFilter} initialFilter={draftFilter} drafts={drafts} uid={me.profile.id} displayName={me.profile.display_name} permissions={me.permissions} refresh={refresh} open={open} openModule={go} labelFor={moduleLabel} titleFor={d=>d.content?.title||editorial.find(c=>c.name===d.object_key.split(':')[0])?.label||moduleLabel(d.module)} supported={d=>sportModules.includes(d.module)||editorial.some(c=>moduleFor(c)===d.module&&c.name===d.object_key.split(':')[0])}/>:sportModules.includes(page)&&allowed(page)&&ready?React.createElement(page==='ranking'?ProductionRanking:page==='link-management'?ProductionLinks:ProductionSports,{key:page+visit,module:page,permissions:me.permissions,uid:me.profile.id,drafts,refresh,openedDraft:target?.id,onGuard,resultTarget,onOpenResult:openResult}):c&&allowed(page)&&ready?<>{selected.length>1&&<div className="toolbar compact-tabs">{selected.map(x=><button key={x.name} className={x.name===c.name?'chosen':''} onClick={()=>{if(leave()){guard.current=false;setCollection(x.name);setTarget(null);setVisit(v=>v+1);}}}>{x.label}</button>)}</div>}<ProductionEditor key={c.name+':'+visit} collection={c} me={me} drafts={drafts} refresh={refresh} initialRecord={target?.record} openedDraft={target?.id} onGuard={onGuard}/></>:!ready?<p>Entwürfe werden geladen …</p>:null}</main></div></MediaProvider>;
+ </>:page==='password'?<PasswordChange onDone={onPasswordChanged}/>:page==='administration'&&canAdmin?<Administration actorId={me.profile.id}/>:page==='audit'&&allowed('audit')?<AuditLog key={visit} permissions={me.permissions}/>:page==='media'&&allowed('media')?<ProductionMedia/>:page==='drafts'?<DraftReview key={visit+draftFilter} initialFilter={draftFilter} drafts={drafts} uid={me.profile.id} displayName={me.profile.display_name} permissions={me.permissions} refresh={refresh} open={open} openModule={go} labelFor={moduleLabel} titleFor={d=>d.content?.title||editorial.find(c=>c.name===d.object_key.split(':')[0])?.label||moduleLabel(d.module)} supported={d=>sportModules.includes(d.module)||editorial.some(c=>moduleFor(c)===d.module&&c.name===d.object_key.split(':')[0])}/>:sportModules.includes(page)&&allowed(page)&&ready?React.createElement(page==='ranking'?ProductionRanking:page==='link-management'?ProductionLinks:ProductionSports,{key:page+visit,module:page,permissions:me.permissions,uid:me.profile.id,drafts,refresh,openedDraft:target?.id,onGuard,resultTarget,onOpenResult:openResult}):c&&allowed(page)&&ready?<><ProductionEditor key={c.name+':'+visit} collection={c} me={me} drafts={drafts} refresh={refresh} initialRecord={target?.record} openedDraft={target?.id} onGuard={onGuard} sectionNavigation={selected.length>1?<div className="toolbar compact-tabs">{selected.map(x=><button key={x.name} className={x.name===c.name?'chosen':''} onClick={()=>{if(leave()){guard.current=false;setCollection(x.name);setTarget(null);setVisit(v=>v+1);}}}>{x.label}</button>)}</div>:undefined}/></>:!ready?<p>Entwürfe werden geladen …</p>:null}</main></div></MediaProvider>;
 }
