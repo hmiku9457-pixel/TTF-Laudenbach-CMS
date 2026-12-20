@@ -285,6 +285,12 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await page.getByRole('button',{name:'Spieler importieren (OCR)'}).click();
  await page.getByLabel('Spieler OCR-Text').fill('Rang D-Rang Spieler Verein Q-TTR\n1 30647 m | Test Spieler TTF Laudenbach 980\n2 32522 w Anna Neu TTF Laudenbach 1100');
  await page.getByRole('button',{name:'Spieler erkennen und abgleichen'}).click();
+ const newTarget=page.getByRole('combobox',{name:'Import Zuordnung Anna Neu'});
+ const newRow=page.locator('.player-import-table tr').filter({has:newTarget});
+ await expect(newRow).toHaveClass(/new-player-row/);await expect(newRow.locator('td').first()).toHaveCSS('background-color','rgb(255, 243, 220)');
+ await expect(newRow.getByText('Neuer Spieler',{exact:true}).last()).toBeVisible();
+ await newTarget.selectOption('a');await expect(newRow).not.toHaveClass(/new-player-row/);
+ await newTarget.selectOption('new');await expect(newRow).toHaveClass(/new-player-row/);
  await page.getByRole('button',{name:'Geänderte, zugeordnete Spieler auswählen'}).click();await expect(page.getByRole('checkbox',{name:'Import Test Spieler übernehmen'})).toBeChecked();
  await page.getByRole('checkbox',{name:'Import Anna Neu übernehmen'}).check();
  await page.getByRole('checkbox',{name:'Alle ausgewählten Werte und Zuordnungen anhand des Originals geprüft.'}).check();
@@ -651,7 +657,11 @@ test('D.4 marked public media requires a separate checked deletion preview and e
  await page.route(origin+'/functions/v1/cms-api/media-delete-publish',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON()).toMatchObject({head,ref,markOwner:user.id,blobSha});writes++;committed=true;return r.fulfill({headers:cors,json:{state:'committed',job:'synthetic-d4-job',commit:'c'.repeat(40)}});});
  await page.goto('/');await login(page);await sidebar(page,'Mediathek').click();await page.getByRole('button',{name:/D4 Testfoto.jpg/}).click();
  await expect(page.getByRole('button',{name:'Löschung veröffentlichen',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Löschung prüfen',exact:true}).click();await expect(page.getByText('Löschung geprüft',{exact:true})).toBeVisible();expect(checks).toBe(1);expect(writes).toBe(0);
- page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();await expect.poll(()=>writes).toBe(1);await expect(page.getByRole('button',{name:/D4 Testfoto.jpg/})).toHaveCount(0);
+ await page.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
+ const confirm=page.getByRole('dialog',{name:'Medienlöschung bestätigen'});await expect(confirm).toContainText('D4 Testfoto.jpg');expect(writes).toBe(0);
+ await confirm.getByRole('button',{name:'Abbrechen',exact:true}).click();expect(writes).toBe(0);
+ await page.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
+ await confirm.getByRole('button',{name:'Löschung jetzt veröffentlichen',exact:true}).click();await expect.poll(()=>writes).toBe(1);await expect(page.getByRole('button',{name:/D4 Testfoto.jpg/})).toHaveCount(0);
 });
 
 test('D.4 a foreign draft reviewer sees only scoped media previews, not the foreign private catalog',async({page})=>{
@@ -707,7 +717,9 @@ test('central deletion queue shows existing marks, rejects used files and publis
  await usedRow.getByRole('button',{name:'Löschung prüfen',exact:true}).click();
  await expect(usedRow.getByRole('alert')).toContainText('content/site/albums.json');await expect(usedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true})).toHaveCount(0);expect(writes).toBe(0);
  await unusedRow.getByRole('button',{name:'Löschung prüfen',exact:true}).click();await expect(unusedRow.getByText('Geprüft – freigabebereit')).toBeVisible();expect(checks).toBe(2);
- page.once('dialog',d=>d.accept());await unusedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
+ await unusedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
+ const confirm=page.getByRole('dialog',{name:'Medienlöschung bestätigen'});await expect(confirm).toContainText('Ungenutzt.jpg');expect(writes).toBe(0);
+ await confirm.getByRole('button',{name:'Löschung jetzt veröffentlichen',exact:true}).click();
  await expect.poll(()=>writes).toBe(1);await expect(queue.getByRole('heading')).toHaveText('Vorgemerkte Medienlöschungen (2)');
  await expect(page.getByText('Commit erstellt · Live-Stand offen',{exact:true})).toBeVisible();
 });
@@ -900,4 +912,28 @@ test('Spielerstamm column sorting works in read and edit mode without changing t
  await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();await expect(table.getByRole('textbox',{name:'Vorname a'})).toBeEnabled();
  await check('QTTR','Anna,Zoe,Ben','Zoe,Anna,Ben');await expect(page.getByRole('button',{name:'Entwurf speichern',exact:true})).toBeDisabled();
  await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();await expect(page.getByRole('dialog')).not.toBeVisible();
+});
+
+
+test('publication uses a CMS confirmation dialog with checked drafts and never publishes on cancellation',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['news.read','news.publish','news.publish_self']});
+ const head='a'.repeat(40);
+ const drafts=['Erster Beitrag','Zweiter Beitrag'].map((title,i)=>({id:'draft-'+i,owner_id:user.id,module:'news',object_key:'news:beitrag-'+i,operation:'update',version:i+1,base_revision:head,content:{title},ready_for_publication:true,author_name:'Testkonto'}));
+ let published=false,writes=0,checks=0,nativeDialogs=0;
+ page.on('dialog',async d=>{nativeDialogs++;await d.dismiss();});
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>r.fulfill({headers:cors,json:{drafts:published?[]:drafts}}));
+ await page.route(origin+'/functions/v1/cms-api/draft-checks',r=>r.fulfill({headers:cors,json:{checks:drafts.map(d=>({id:d.id,version:d.version,status:'ready'}))}}));
+ await page.route(origin+'/functions/v1/cms-api/publications',r=>r.fulfill({headers:cors,json:{enabled:true,jobs:[]}}));
+ const expectedItems=drafts.map(d=>({id:d.id,version:d.version}));
+ await page.route(origin+'/functions/v1/cms-api/preview-publication',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON().items).toEqual(expectedItems);checks++;return r.fulfill({headers:cors,json:{enabled:true,head,files:[{path:'content/news/beitrag-0.json',operation:'update'},{path:'content/news/beitrag-1.json',operation:'update'}]}});});
+ await page.route(origin+'/functions/v1/cms-api/publish',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON()).toMatchObject({items:expectedItems,head});expect(r.request().postDataJSON().idempotencyKey).toBeTruthy();writes++;published=true;return r.fulfill({headers:cors,json:{state:'committed'}});});
+ await page.goto('/');await login(page);await sidebar(page,'Entwürfe').click();
+ const panel=page.locator('.publication-panel');await panel.getByRole('button',{name:'Alle auswählen (max. 20)',exact:true}).click();
+ await panel.getByRole('button',{name:'Auswahl prüfen (2)',exact:true}).click();await expect(panel.getByRole('button',{name:'Auswahl veröffentlichen',exact:true})).toBeEnabled();expect(checks).toBe(1);
+ const confirm=page.getByRole('dialog',{name:'Veröffentlichung bestätigen'});
+ await panel.getByRole('button',{name:'Auswahl veröffentlichen',exact:true}).click();await expect(confirm).toContainText('Erster Beitrag');await expect(confirm).toContainText('Zweiter Beitrag');await expect(confirm).toContainText('2 Entwürfe · 2 betroffene Dateien');expect(writes).toBe(0);
+ await confirm.getByRole('button',{name:'Abbrechen',exact:true}).click();await expect(confirm).not.toBeVisible();expect(writes).toBe(0);
+ await panel.getByRole('button',{name:'Auswahl veröffentlichen',exact:true}).click();await page.keyboard.press('Escape');await expect(confirm).not.toBeVisible();expect(writes).toBe(0);
+ await panel.getByRole('button',{name:'Auswahl veröffentlichen',exact:true}).click();await confirm.getByRole('button',{name:'Jetzt veröffentlichen',exact:true}).click();await expect.poll(()=>writes).toBe(1);
+ await expect(panel.getByRole('status')).toContainText('GitHub-Commit erstellt');expect(nativeDialogs).toBe(0);
 });

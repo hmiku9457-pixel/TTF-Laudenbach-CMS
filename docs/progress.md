@@ -219,3 +219,7 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 
 ## 20.12.2026 – Paket 2.5.2
 - Spielerstamm: alle fünf Datenspalten (Vorname, Nachname, QTTR, JES, Inaktiv) per Spaltenkopf auf-/absteigend sortierbar, auch im Lesemodus. Deutsche Namenssortierung, leere QTTR-Werte immer zuletzt, aktive Richtung sichtbar. Nur die Darstellung wird sortiert; Mannschaftsmeldungen und gespeicherter Entwurf bleiben unverändert.
+
+## 20.12.2026 – Paket 2.5.3
+- OCR-Spielerimport: orange Warnmarkierung und eindeutiges Label für als neu zugeordnete Spieler, auch wenn sie noch nicht ausgewählt sind. Bei Abgleich mit einem vorhandenen Spieler verschwindet die Markierung.
+- Live-Veröffentlichung: CMS-eigenes Bestätigungsmodal mit geprüfter Entwurfsliste, Anzahl betroffener Dateien und Abbrechen/Escape ohne Übertragung. Auch die Veröffentlichung geprüfter Medienlöschungen nutzt das Modal; bestehende serverseitige Prüfungen und Rollenrechte bleiben unverändert.
