@@ -613,3 +613,45 @@ test('D.4 a foreign draft reviewer sees only scoped media previews, not the fore
  await expect(page.locator('.canvas-website img[alt="D4 Bild"]')).toHaveAttribute('src',signed);expect(scopeReads).toBe(1);await expect(page.getByRole('button',{name:'Entwurf bearbeiten'})).toHaveCount(0);
  await sidebar(page,'Mediathek').click();await expect(page.getByText('Fremdes Bild.jpg')).toHaveCount(0);
 });
+
+test('gallery mark removes only the selected album association and saves it as a private draft',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['galleries.read','galleries.update','media.read','media.delete']});
+ const ref='/assets/images/gallery/shared.jpg',other='/assets/images/gallery/other.jpg';
+ const album={id:'one',title:'Testalbum',images:[ref,other],image_descriptions:[{src:ref,alt:'Gemeinsames Bild'}]};
+ const shared={id:'two',title:'Zweites Album',images:[ref],image_descriptions:[]};
+ let marked=false,saved:any=null;
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:[{ref,filename:'Shared.jpg',mime_type:'image/jpeg',size_bytes:100,private:false,marked,markedByMe:marked},{ref:other,filename:'Other.jpg',mime_type:'image/jpeg',size_bytes:100,private:false}]}}));
+ await page.route(origin+'/functions/v1/cms-api/media-mark',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});expect(r.request().postDataJSON()).toEqual({ref,mark:true});marked=true;return r.fulfill({headers:cors,json:{marked:true}});});
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content:{albums:[album,shared]},body:''}}));
+ await page.route(origin+'/functions/v1/cms-api/drafts',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});if(r.request().method()==='POST'){const body=r.request().postDataJSON();expect(body.content.albums[0].images).toEqual([other]);expect(body.content.albums[0].image_descriptions).toEqual([]);expect(body.content.albums[1]).toEqual(shared);saved={id:'00000000-0000-0000-0000-000000000075',module:'galleries',object_key:'albums:single',owner_id:user.id,operation:'update',base_revision:body.baseRevision,version:1,content:body.content};return r.fulfill({headers:cors,json:{draft:saved}});}return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});});
+ await page.goto('/');await login(page);await sidebar(page,'Galerien').click();
+ await page.getByRole('button',{name:'Entwurf bearbeiten',exact:true}).click();
+ await page.getByRole('button',{name:/Testalbum/}).click();
+ await page.getByRole('checkbox',{name:'Shared.jpg auswählen'}).check();
+ await page.getByRole('button',{name:'Aus Album entfernen & Löschung vormerken (1)',exact:true}).click();
+ await expect.poll(()=>marked).toBe(true);
+ await expect(page.getByText('1 Foto(s) aus diesem Album entfernt', {exact:false})).toBeVisible();
+ await expect(page.getByRole('checkbox',{name:'Shared.jpg auswählen'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click();await expect.poll(()=>saved?.version).toBe(1);
+});
+
+test('central deletion queue shows existing marks, rejects used files and publishes authorized deletions with history',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['media.read','media.delete','media.publish','media.publish_self','galleries.read']});
+ const ref='/assets/images/gallery/unused.jpg',used='/assets/images/gallery/used.jpg',foreign='/assets/images/gallery/foreign.jpg',head='a'.repeat(40),blobSha='b'.repeat(40);let committed=false,checks=0,writes=0;
+ const item=(ref:string,filename:string,canReleaseDeletion:boolean,markedByMe:boolean)=>({ref,filename,mime_type:'image/jpeg',size_bytes:100,private:false,marked:true,markedByMe,canReleaseDeletion});
+ await page.route(origin+'/functions/v1/cms-api/media',r=>r.fulfill({headers:cors,json:{items:[...(committed?[]:[item(ref,'Ungenutzt.jpg',true,true)]),item(used,'Verwendet.jpg',true,true),item(foreign,'Fremd.jpg',false,false)]}}));
+ await page.route(origin+'/functions/v1/cms-api/media-delete-preview',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});const body=r.request().postDataJSON();checks++;if(body.ref===used)return r.fulfill({status:409,headers:cors,json:{error:'Datei wird noch auf der Webseite verwendet: content/site/albums.json. Zuerst diese Inhalte ändern und veröffentlichen.'}});expect(body.ref).toBe(ref);return r.fulfill({headers:cors,json:{head,enabled:true,ref,markOwner:user.id,blobSha,files:[{path:ref.slice(1),operation:'delete'}]}});});
+ await page.route(origin+'/functions/v1/cms-api/media-delete-publish',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});const {ref:path,head:h,blobSha:sha,markOwner}=r.request().postDataJSON();expect({path,h,sha,markOwner}).toEqual({path:ref,h:head,sha:blobSha,markOwner:user.id});writes++;committed=true;return r.fulfill({headers:cors,json:{state:'committed',job:'synthetic-deletion',commit:'c'.repeat(40)}});});
+ await page.route(origin+'/functions/v1/cms-api/publications',r=>r.fulfill({headers:cors,json:{enabled:true,jobs:committed?[{id:'synthetic-deletion',state:'committed',commit_sha:'c'.repeat(40),created_at:'2026-12-20T10:00:00Z'}]:[]}}));
+ await page.goto('/');await login(page);await sidebar(page,'Entwürfe').click();
+ const queue=page.getByRole('region',{name:'Vorgemerkte Medienlöschungen'});
+ await expect(queue.getByRole('heading')).toHaveText('Vorgemerkte Medienlöschungen (3)');
+ const usedRow=queue.locator('article').filter({hasText:'Verwendet.jpg'}),unusedRow=queue.locator('article').filter({hasText:'Ungenutzt.jpg'}),foreignRow=queue.locator('article').filter({hasText:'Fremd.jpg'});
+ await expect(foreignRow.getByText('Freigaberecht erforderlich')).toBeVisible();await expect(foreignRow.getByRole('button',{name:'Löschung prüfen',exact:true})).toHaveCount(0);
+ await usedRow.getByRole('button',{name:'Löschung prüfen',exact:true}).click();
+ await expect(usedRow.getByRole('alert')).toContainText('content/site/albums.json');await expect(usedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true})).toHaveCount(0);expect(writes).toBe(0);
+ await unusedRow.getByRole('button',{name:'Löschung prüfen',exact:true}).click();await expect(unusedRow.getByText('Geprüft – freigabebereit')).toBeVisible();expect(checks).toBe(2);
+ page.once('dialog',d=>d.accept());await unusedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
+ await expect.poll(()=>writes).toBe(1);await expect(queue.getByRole('heading')).toHaveText('Vorgemerkte Medienlöschungen (2)');
+ await expect(page.getByText('Commit erstellt · Live-Stand offen',{exact:true})).toBeVisible();
+});

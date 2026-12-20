@@ -2,12 +2,12 @@ import React,{useEffect,useState} from 'react';
 import {api,ApiError} from '../services/auth';
 import {stagedReferences} from '../../supabase/functions/_shared/media.mjs';
 import type {ReviewDraft,Check} from './DraftReview';
-export function PublicationPanel({drafts,uid,permissions,checks,refresh,recheck}:{drafts:ReviewDraft[];uid:string;permissions:string[];checks:Record<string,Check>;refresh:()=>Promise<void>;recheck:()=>void}){
+export function PublicationPanel({drafts,uid,permissions,checks,refresh,recheck,reloadKey=0}:{drafts:ReviewDraft[];uid:string;permissions:string[];checks:Record<string,Check>;refresh:()=>Promise<void>;recheck:()=>void;reloadKey?:number}){
  const eligible=drafts.filter(d=>d.ready_for_publication&&checks[d.id]?.version===d.version&&checks[d.id]?.status==='ready'&&permissions.includes(d.module+'.read')&&permissions.includes(d.module+'.publish')&&(d.owner_id===uid?permissions.includes(d.module+'.publish_self'):permissions.includes(d.module+'.publish_others'))&&(d.operation==='delete'||!stagedReferences(d.content).has||permissions.includes('media.read')&&permissions.includes('media.publish')&&permissions.includes(d.owner_id===uid?'media.publish_self':'media.publish_others')));
  const [selected,setSelected]=useState<string[]>([]),[preview,setPreview]=useState<any>(null),[jobs,setJobs]=useState<any[]>([]),[enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[problems,setProblems]=useState<Check[]>([]);
  const items=eligible.filter(d=>selected.includes(d.id)).map(d=>({id:d.id,version:d.version}));
  const load=(silent=false)=>api('publications').then(r=>{setJobs(r.jobs);setEnabled(r.enabled);}).catch(e=>{if(!silent)setMessage(e.message);});
- useEffect(()=>{load();},[]);
+ useEffect(()=>{load();},[reloadKey]);
  const livePending=jobs.some(j=>j.state==='committed');
  useEffect(()=>{if(!livePending||busy)return;const timer=window.setInterval(()=>void load(true),30000);return()=>window.clearInterval(timer);},[livePending,busy]);
  async function check(){setBusy(true);setPreview(null);setMessage('');setProblems([]);try{const p=await api('preview-publication',{items});setPreview({...p,items});}catch(e){setMessage(String(e));if(e instanceof ApiError)setProblems(e.details?.checks||[]);}finally{setBusy(false);}}
