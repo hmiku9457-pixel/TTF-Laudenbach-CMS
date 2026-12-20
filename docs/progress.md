@@ -211,3 +211,8 @@ Die produktive Vereinswebsite und bisheriges Pages CMS wurden nicht verändert.
 - Inhalts-, Sport- und Verwaltungseditoren zeigen beim Verlassen einen internen Änderungsdialog mit Vorher-/Nachher-Werten. Die native Browserwarnung bleibt beim Schließen/Neuladen erforderlich; separate destruktive Bestätigungen bleiben bestehen. Keine automatische Speicherung.
 - Ladeanimation mit Tischtennisschlägern und Ball (respektiert reduzierte Bewegung), Freigabestatus der Galerie hinter den Aktionen, verständliche Auswahl zur Veröffentlichung und farbige Verlaufsstatus.
 - Version 1.0.0 erst nach Abnahme. Eine echte Screenshot-Stichprobe des Spielerimports und die visuelle Abnahme stehen noch aus.
+
+## 20.12.2026 – Paket 2.5.1
+- Kompakte responsive Kennzahlenreihe auf der Übersicht; positive Warnanzahlen und gesperrte Veröffentlichung werden visuell hervorgehoben. Mannschafts-Freigabestatus folgt dem Freigabebutton.
+- Spieler-OCR versteht die Q-TTR-Rangliste (Rang, D-Rang, Spielermarker, Verein, Q-TTR, Statussymbol). Eindeutig unleserliche Q-TTR-Zellen werden anhand ihrer Bildposition vergrößert und zweimal numerisch erkannt. Abweichende Ergebnisse bleiben zur manuellen Prüfung offen. Sammelauswahl nur für geänderte, eindeutig zugeordnete Spieler; Prüfung vor Übernahme bleibt zwingend.
+- Bereitgestellter Screenshot lokal mit denselben Tesseract-Modellen und äquivalenter Bildausschnittverarbeitung getestet: alle 23 Spieler und QTTR-Werte korrekt erkannt. Screenshot wurde nicht ins Repository übernommen.

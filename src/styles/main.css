@@ -321,3 +321,15 @@ button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88
 .cms-loading{display:flex;align-items:center;gap:10px;padding:12px 0;color:#465561}.rally-animation{position:relative;display:inline-block;width:64px;height:26px;flex-shrink:0}.rally-paddle{position:absolute;width:14px;height:17px;border-radius:48%;top:2px;box-shadow:inset 0 0 0 1px #0002;transform-origin:50% 80%}.rally-paddle::after{content:'';position:absolute;top:13px;width:5px;height:9px;left:5px;border-radius:2px;background:#b9905e}.rally-paddle.left{left:0;background:#aa4141;animation:rally-left 1.15s ease-in-out infinite}.rally-paddle.right{right:0;background:#25614d;animation:rally-right 1.15s ease-in-out infinite}.rally-ball{position:absolute;top:6px;left:13px;width:7px;height:7px;border-radius:50%;background:#e9a43e;animation:rally-ball 1.15s ease-in-out infinite}
 @keyframes rally-ball{0%,100%{transform:translate(0,3px)}25%{transform:translate(16px,-5px)}50%{transform:translate(31px,3px)}75%{transform:translate(16px,-5px)}}@keyframes rally-left{0%,100%{transform:rotate(-25deg)}20%,80%{transform:rotate(15deg)}}@keyframes rally-right{0%,100%{transform:rotate(-15deg)}50%{transform:rotate(25deg)}}
 @media(prefers-reduced-motion:reduce){.rally-animation *{animation:none!important}}
+
+/* Paket 2.5.1 – kompakte, flexible Kennzahlenreihe */
+.cms-main .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,126px),1fr));gap:7px;margin:9px 0 16px}
+.cms-main .kpi-card{min-width:0;min-height:64px;gap:4px;padding:8px 10px!important;justify-content:space-between}
+.cms-main .kpi-card small{font-size:.73rem;line-height:1.2;overflow-wrap:anywhere}
+.cms-main .kpi-card strong{font-size:1.42rem;line-height:1.2}
+.cms-main .kpi-card .kpi-text{font-size:.86rem;overflow-wrap:anywhere}
+.cms-main .kpi-card .kpi-arrow{top:auto;bottom:8px;right:9px;font-size:.95rem}
+.cms-main .kpi-card.kpi-warning{background:#fff7e6;border-color:#e4bf79}
+.cms-main .kpi-card.kpi-warning small,.cms-main .kpi-card.kpi-warning strong,.cms-main .kpi-card.kpi-warning .kpi-arrow{color:#85500f}
+.cms-main .kpi-card.kpi-warning.kpi-interactive:hover{background:#fcecc9;border-color:#bd8429}
+@media(max-width:720px){.cms-main .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

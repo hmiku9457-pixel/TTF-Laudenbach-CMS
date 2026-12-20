@@ -25,3 +25,41 @@ test('inactive state is stored in roster but does not alter public teams',()=>{
  const a=rosterExports(roster),b=rosterExports(inactive);
  assert.deepEqual(a.adult,b.adult);assert.deepEqual(a.youth,b.youth);assert.equal(b.metadata.roster.players[0].inactive,true);
 });
+
+test('Q-TTR table ignores both ranking columns, gender, club and status icons',()=>{
+ const input=[
+  'Rang D-Rang Spieler Verein Q-TTR',
+  '? 86078 m Christian Muster TTF Laudenbach 1318',
+  'n 97397 m | Dieter Beispiel TTF Laudenbach 1281',
+  '14 122192 w | Anna Beispiel TTF Laudenbach 1201',
+  '15 134539 m | Stefan Muster TTF Laudenbach N62',
+  '16 140380 m Jan Beispiel TTF Laudenbach ~~ 1143 @',
+  '21 173756 m | Michael Beispiel TTF Laudenbach 1038 ●',
+  '22 174564 m Emil Beispiel TTF Laudenbach —',
+  '23 175885 m Fremder Spieler TSV Beispiel 1031'
+ ].join('\n');
+ const r=parsePlayerRows(input);
+ assert.equal(r.rows.length,7);
+ assert.deepEqual(r.rows.map(x=>x.qttr),['1318','1281','1201','','1143','1038','']);
+ assert.equal(r.rows[3].ratingUncertain,'N62');
+ assert.ok(!r.rows[6].ratingUncertain);
+ assert.equal(r.unrecognized.length,1);
+});
+import {rankingRatingCells,agreedRating,refineRankingRatings} from '../src/components/player-ocr.mjs';
+test('Q-TTR refinement isolates the score cell and accepts only agreeing readings',async()=>{
+ const original='15 134539 m Stefan Muster TTF Laudenbach N62';
+ const data={text:'Rang D-Rang Spieler Verein Q-TTR\n'+original,lines:[
+  {text:'Rang D-Rang Spieler Verein Q-TTR',words:[{text:'Q-TTR',bbox:{x0:700,y0:30,x1:760,y1:48}}]},
+  {text:original,bbox:{x0:30,y0:750,x1:730,y1:766}}
+ ]};
+ const cells=rankingRatingCells(data);assert.equal(cells.length,1);assert.deepEqual(cells[0].rect,{left:691,right:753,top:745,bottom:774});
+ const readings=[{text:'1162',confidence:91},{text:'1162',confidence:70}];
+ assert.equal(agreedRating(readings),'1162');
+ assert.equal(agreedRating([{text:'1162',confidence:98},{text:'162',confidence:97}]),'');
+ assert.equal(agreedRating([{text:'11',confidence:98},{text:'11',confidence:97}]),'');
+ let calls=0,parameters=[];
+ const worker={setParameters:async x=>parameters.push(x),recognize:async()=>({data:readings[calls++]})};
+ const refined=await refineRankingRatings(worker,data,async (rect,threshold)=>{assert.deepEqual(rect,cells[0].rect);assert.ok(threshold===null||threshold===150);return new Uint8Array([0]);});
+ assert.equal(parsePlayerRows(refined).rows[0].qttr,'1162');
+ assert.equal(parameters.at(-1).tessedit_char_whitelist,'');
+});

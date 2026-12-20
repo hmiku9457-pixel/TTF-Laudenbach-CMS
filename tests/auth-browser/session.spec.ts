@@ -283,9 +283,9 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await expect(page.locator('.team-card')).toHaveCount(0);
  await page.getByRole('checkbox',{name:'Test Spieler Inaktiv'}).check();
  await page.getByRole('button',{name:'Spieler importieren (OCR)'}).click();
- await page.getByLabel('Spieler OCR-Text').fill('Spieler, Test 980\nNeu, Anna 1100');
+ await page.getByLabel('Spieler OCR-Text').fill('Rang D-Rang Spieler Verein Q-TTR\n1 30647 m | Test Spieler TTF Laudenbach 980\n2 32522 w Anna Neu TTF Laudenbach 1100');
  await page.getByRole('button',{name:'Spieler erkennen und abgleichen'}).click();
- await page.getByRole('checkbox',{name:'Import Test Spieler übernehmen'}).check();
+ await page.getByRole('button',{name:'Geänderte, zugeordnete Spieler auswählen'}).click();await expect(page.getByRole('checkbox',{name:'Import Test Spieler übernehmen'})).toBeChecked();
  await page.getByRole('checkbox',{name:'Import Anna Neu übernehmen'}).check();
  await page.getByRole('checkbox',{name:'Alle ausgewählten Werte und Zuordnungen anhand des Originals geprüft.'}).check();
  await page.getByRole('button',{name:'Geprüfte Spieler übernehmen (2)'}).click();
@@ -296,6 +296,7 @@ test('team editor moves a player, edits QTTR and saves a private draft',async({p
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Entwurf privat in Supabase gespeichert.')).toBeVisible();
  expect(saved.content.roster.players.find((p:any)=>p.id==='a')).toMatchObject({teamId:'herren2',qttr:980,jes:true,inactive:true});
+ await expect(page.locator('.draft-readiness button + .draft-state')).toHaveText('In Bearbeitung');
  expect(saved.content.roster.players.filter((p:any)=>p.id==='a')).toHaveLength(1);expect(saved.content.roster.players.find((p:any)=>p.firstName==='Anna')).toMatchObject({teamId:null,qttr:1100,inactive:false});
  await expect(page.getByRole('dialog')).not.toBeVisible();
 });
@@ -857,4 +858,22 @@ test('UI-2.3 website text editor keeps subsection navigation and draft toolbar a
  await page.setViewportSize({width:390,height:844});
  await expectEditorActionsAbove(page,'Webseitentexte','.canvas-website');
  await expect.poll(()=>header.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+});
+
+
+test('Paket 2.5.1 dashboard shows seven compact desktop cards and highlights only actual warnings',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await mockAuth(page,{mustChange:false,permissions:['users.manage','roles.manage','results.read','ranking.read']});
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams:{Herren1:{rows:[]}}}}));
+ await page.route(origin+'/functions/v1/cms-api/ranking-data',r=>r.fulfill({headers:cors,json:{ranking:{begegnungen:[{status:'fehlt'},{status:'fehlt'}]}}}));
+ await page.route(origin+'/functions/v1/cms-api/administration',r=>r.fulfill({headers:cors,json:{profiles:[{active:true},{active:false}]}}));
+ await page.route(origin+'/functions/v1/cms-api/publications',r=>r.fulfill({headers:cors,json:{enabled:true,jobs:[]}}));
+ await page.goto('/');await login(page);
+ const grid=page.locator('.kpi-grid'),cards=grid.locator('.kpi-card'),results=cards.filter({hasText:'Fehlende Ergebnisse'}),reports=cards.filter({hasText:'Offene Spielberichte'});
+ await expect(cards).toHaveCount(7);
+ await expect(results.locator('strong')).toHaveText('0');await expect(reports.locator('strong')).toHaveText('2');
+ await expect(results).not.toHaveClass(/kpi-warning/);await expect(reports).toHaveClass(/kpi-warning/);
+ await expect.poll(()=>cards.evaluateAll(els=>new Set(els.map(e=>Math.round(e.getBoundingClientRect().top))).size)).toBe(1);
+ await expect.poll(()=>cards.first().evaluate(e=>e.getBoundingClientRect().height)).toBeLessThan(85);
+ await page.setViewportSize({width:390,height:844});await expect.poll(()=>grid.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
 });
