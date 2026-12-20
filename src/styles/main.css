@@ -11,7 +11,7 @@
 .production-shell.nav-collapsed{grid-template-columns:72px minmax(0,1fr)}
 .cms-sidebar{padding:14px 10px;gap:14px;overflow:hidden}
 .brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 5px}
-.brand-row .brand{font-size:1.04rem;white-space:nowrap;line-height:1.35}.brand-row small{font-weight:400;font-size:.78rem}
+.brand-row .brand{font-size:1.04rem;white-space:nowrap;line-height:1.35}.brand-row small{font-weight:400;font-size:.78rem;white-space:normal;line-height:1.3}
 .cms-sidebar .nav-toggle{background:#304651;color:#eaf1f3;border:1px solid #53656e;padding:3px 8px;line-height:1.4;font-size:1.1rem}
 .cms-sidebar nav{display:flex;flex-direction:column;gap:12px;overflow-y:auto}
 .nav-group{display:grid;gap:3px;border-top:1px solid #455965;padding-top:9px}

@@ -144,8 +144,11 @@ test('CMS sign-in requires only email and password without GitHub or public sign
  await expect(page.getByLabel('Passwort',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Anmelden',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:/GitHub anmelden|Registrieren/})).toHaveCount(0);
+ await expect(page).toHaveTitle('TTF Laudenbach Content Management System');
+ await expect(page.getByRole('heading',{name:'TTF Laudenbach Content Management System',exact:true})).toBeVisible();
  await login(page);
  await expect(page.getByText('Angemeldet als Testkonto.')).toBeVisible();
+ await expect(page.locator('.brand-row small')).toHaveText('Content Management System');
 });
 
 test('read-only News loads collection, opens first entry, keeps publication disabled',async({page})=>{
@@ -429,6 +432,11 @@ test('ranking navigation warns for unsaved reports but not after jsonb-reordered
   if(r.request().method()==='POST'){const body=r.request().postDataJSON();saved={id:'ranking-draft',owner_id:user.id,module:'ranking',object_key:'ranking:batch',version:1,operation:'update',base_revision:body.baseRevision,content:{...body.content,reports:body.content.reports.map((x:any)=>({key:x.key,players:x.players,revision:x.revision,confirmed:x.confirmed,expectedResult:x.expectedResult}))}};return r.fulfill({headers:cors,json:{draft:saved}});}
   return r.fulfill({headers:cors,json:{drafts:saved?[saved]:[]}});
  });
+ await page.route(origin+'/functions/v1/cms-api/draft-ready',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+  const body=r.request().postDataJSON();expect(body.id).toBe(saved.id);saved={...saved,ready_for_publication:body.ready};
+  return r.fulfill({headers:cors,json:{draft:saved}});
+ });
  await page.goto('/');await login(page);await sidebar(page,'Ewige Rangliste').click();
  await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
  for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
@@ -439,6 +447,11 @@ test('ranking navigation warns for unsaved reports but not after jsonb-reordered
  await page.getByRole('button',{name:'Entwurf speichern'}).click();
  await expect(page.getByText('Ranglistenentwurf gespeichert.')).toBeVisible();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
+ await page.getByRole('button',{name:'Zur Freigabe bereitstellen',exact:true}).click();
+ const readiness=page.locator('.ranking-actions .draft-readiness');
+ await expect(readiness.getByRole('button',{name:'Freigabe zurückziehen',exact:true})).toBeVisible();
+ await expect(readiness.locator('.draft-state')).toHaveText('Freigabebereit');
+ await expect(readiness.locator('button + .draft-state')).toHaveCount(1);
  await sidebar(page,'Übersicht').click();await expect(page.getByRole('heading',{name:'Übersicht',exact:true})).toBeVisible();expect(warnings).toHaveLength(1);
 });
 
