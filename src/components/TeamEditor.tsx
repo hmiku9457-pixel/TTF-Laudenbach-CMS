@@ -1,3 +1,4 @@
+import {useRemainingViewport} from './useRemainingViewport';
 import React,{useState,useEffect,useRef} from 'react';
 import {movePlayer,removePlayer,removeTeam,rosterErrors,membersOf,isMember,isYouth,removeMembership} from '../../supabase/functions/_shared/roster.mjs';
 type Player={id:string;firstName:string;lastName:string;qttr:number|null;teamId:string|null;secondaryTeamId?:string|null;jes?:boolean;importConflict?:string[];legacy?:Record<string,unknown>};
@@ -5,6 +6,7 @@ type Team={id:string;name:string;captain:string;captainId:string|null;youth?:boo
 export type Roster={version:number;sourceRevisions:{adult:string;youth:string};teams:Team[];players:Player[]};
 const fullName=(p:Player)=>[p.firstName,p.lastName].filter(Boolean).join(' ');
 export function TeamEditor({roster:r,locked,onChange,quickEditable=!locked,onQuickChange=onChange}:{roster:Roster;locked:boolean;onChange:(r:Roster)=>void;quickEditable?:boolean;onQuickChange?:(r:Roster)=>void}){
+ const workspace=useRemainingViewport<HTMLDivElement>();
  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[sort,setSort]=useState('name'),[selected,setSelected]=useState(''),[dragged,setDragged]=useState(''),[activeDrop,setActiveDrop]=useState('');
  const [expanded,setExpanded]=useState(''),[modal,setModal]=useState<Player|null>(null);const dialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{if(modal&&!dialog.current?.open)dialog.current?.showModal();else if(!modal&&dialog.current?.open)dialog.current.close();},[modal]);
@@ -34,7 +36,7 @@ export function TeamEditor({roster:r,locked,onChange,quickEditable=!locked,onQui
  return <div className="team-editor">
  {conflicts.length>0&&<div className="notice roster-conflicts"><strong>{conflicts.length} {conflicts.length===1?'Spieler mit ungeklärter Mannschaftszuordnung':'Spieler mit ungeklärten Mannschaftszuordnungen'}</strong><p>Diese Spieler sind in mehreren bisherigen Meldungen enthalten. Prüfe, ob eine Doppelmeldung als JES zulässig ist, oder wähle eine Stammmannschaft. Bis dahin bleibt die Veröffentlichung gesperrt.</p>{conflicts.map(p=><div className="roster-conflict-row" key={p.id}><div><b>{fullName(p)}</b><small>Bisher gemeldet: {p.importConflict!.map(id=>byId(id)?.name||id).join(' · ')}</small></div><button type="button" disabled={!quickEditable} onClick={()=>openPlayer(p)}>Zuordnung klären</button></div>)}</div>}
  {errors.length>0&&<p role="alert" className="notice">{errors.join(' ')}</p>}
- <div className="team-workspace">
+ <div className="team-workspace" ref={workspace}>
  <div><div className="editor-subhead toolbar"><h2>Mannschaften <small>({r.teams.length})</small></h2><button type="button" className="push-right" disabled={locked} onClick={()=>{const id=crypto.randomUUID();change({...r,teams:[...r.teams,{id,name:'Neue Mannschaft '+(r.teams.length+1),captain:'',captainId:null,youth:false}]});setExpanded(id);}}>+ Mannschaft</button></div>
  <div className="team-cards">{r.teams.map((t,index)=>{
  const members=membersOf(r,t.id) as Player[];

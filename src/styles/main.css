@@ -216,3 +216,94 @@
 
 /* Media deletion requests are reviewed beside editorial drafts. */
 .media-deletion-queue .deletion-queue-row{display:flex;align-items:flex-start;gap:14px;padding:12px 0;border-top:1px solid var(--border)}.deletion-queue-thumb{flex:0 0 110px;min-width:0}.deletion-queue-content{flex:1;min-width:0;overflow-wrap:anywhere}.deletion-queue-path{display:block;color:#52666b;margin:4px 0 7px}.deletion-queue-content .media-actions-panel{margin-top:8px}.deletion-queue-content .media-actions-panel .notice{margin:6px 0}@media(max-width:600px){.media-deletion-queue .deletion-queue-row{gap:9px}.deletion-queue-thumb{flex-basis:68px}}
+
+/* UI-2: tighter editorial workspaces and a consistent primary draft action. */
+button.draft-save{background:#2167b1;border-color:#1b5797;color:#fff;font-weight:600;white-space:nowrap}
+button.draft-save:not(:disabled):hover{background:#194f88;border-color:#194f88}
+button.draft-save:disabled{background:#dce7f3;border-color:#c4d5e7;color:#536d88;opacity:1}
+.tag.saved{background:#e0eaf4;border-color:#bbd1e8;color:#204e76}
+.release-status{display:flex;align-items:center;gap:7px;color:#c7e9d3;font-size:.73rem;line-height:1.35;padding:6px;border:1px solid #456b5b;border-radius:6px;background:#233f36}
+.release-status.locked{color:#ffe2ab;border-color:#80683b;background:#463d2b}
+.release-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#82d9a4}
+.release-status.locked .release-dot{background:#ffcb6e}
+.nav-collapsed .release-status{justify-content:center;padding:8px 4px}
+.sidebar-bottom .version{margin-top:-4px;padding:0 3px}
+.cms-main .source-links-list{display:grid;gap:8px;margin-top:8px}
+.cms-main .source-link-card{min-width:0;margin:0;padding:10px 12px}
+.cms-main .source-link-card h2{margin:0 0 5px}
+.cms-main .source-link-card .field{margin:4px 0}
+.cms-main .source-link-card input{min-width:0;width:100%}
+.cms-main .source-link-card input:disabled{opacity:1;background:#e8edf0;color:#465666}
+.sources-actions{gap:6px;margin-bottom:8px}
+.ranking-title{align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px 14px;margin-bottom:8px}
+.cms-main .ranking-title h1{margin:0}
+.ranking-indicators,.ranking-fixture-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.ranking-indicators .tag,.ranking-fixture-tags .tag{font-weight:550}
+.ranking-actions{padding:7px 0;border-bottom:1px solid var(--border);gap:6px;margin-bottom:8px}
+.ranking-actions>label{display:flex;align-items:center;gap:6px;max-width:100%}
+.ranking-actions>label select{min-width:0;max-width:100%}
+.ranking-actions .draft-readiness{border:0;padding:0;margin:0;gap:6px}
+.ranking-actions .draft-readiness p{margin:2px 0}
+.ranking-team-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:3px 0}
+.ranking-team-head a{color:#285d91;font-size:.78rem}
+.ranking-fixture-tags{margin-top:5px}
+.ranking-fixture-meta{margin-bottom:10px}
+.cms-main .ranking-workspace>.panel{margin:0}
+.ranking-preview-scroll{flex:1}
+.cms-main .result-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:7px}
+.cms-main .result-card{margin:0;padding:9px 10px;gap:5px;min-width:0}
+.result-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.result-card-match{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 64px;gap:6px;align-items:center;min-width:0}
+.result-card-match strong{overflow-wrap:anywhere;font-size:.86rem;line-height:1.3}
+.result-card-match .result-score{display:block;min-width:0}
+.cms-main .result-card-match .result-score input{width:100%;min-width:0;padding:6px 5px;text-align:center;font-variant-numeric:tabular-nums}
+.sport-table{table-layout:fixed;width:100%;font-size:.84rem}
+.sport-schedules{min-width:610px}
+.sport-schedules .sport-col-datum{width:150px}
+.sport-schedules .sport-col-uhrzeit{width:77px}
+.sport-schedules .sport-col-spielort{width:70px}
+.sport-schedules :is(th,td){text-align:left}
+.sport-schedules :is(.sport-cell-heim,.sport-cell-gast){overflow-wrap:anywhere;line-height:1.3}
+.sport-tables{min-width:680px}
+.sport-tables .sport-col-rang{width:48px}
+.sport-tables .sport-col-partien{width:67px}
+.sport-tables :is(.sport-col-siege,.sport-col-unentschieden,.sport-col-niederlagen){width:43px}
+.sport-tables :is(.sport-col-spiele,.sport-col-spieleDifferenz,.sport-col-punkte){width:80px}
+.sport-tables .sport-cell-mannschaft,.sport-tables th:nth-child(2){text-align:left;overflow-wrap:anywhere}
+.cms-main .sport-table :is(td,th){padding:3px 4px;vertical-align:middle}
+.cms-main .sport-table input:not([type=checkbox]){min-width:0;padding:4px 5px;font-size:.84rem;line-height:1.3;text-align:center}
+.cms-main .sport-schedules .sport-cell-datum input{text-align:left}
+.sport-table .computed-value{padding:4px 3px}
+.draft-review-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr);gap:12px;align-items:start}
+.draft-review-main,.draft-review-release{min-width:0}
+.cms-main .draft-review-layout .draft-group{margin:0;padding:9px 10px}
+.draft-review-layout .draft-group>.toolbar{gap:5px}
+.draft-review-layout .draft-group>.draft-row{padding:6px 0;margin-top:5px;gap:8px;border-left:0;border-right:0;border-bottom:0}
+.draft-review-layout .draft-row strong{margin-bottom:3px}
+.draft-review-layout .draft-row .toolbar{gap:4px}
+.cms-main .draft-review-layout .draft-reason{margin:3px 0}
+.draft-review-layout .draft-row>div:last-child{justify-content:flex-end;flex:0 0 auto;max-width:42%}
+.cms-main .draft-review-release .publication-panel{margin:0;padding:10px 12px;overflow-wrap:anywhere}
+.cms-main .publication-panel h2{margin:0}
+.publication-panel .toolbar{gap:5px}
+.publication-history-row{padding:5px 0;border-bottom:1px solid var(--border);font-size:.8rem}
+.publication-panel p:empty,.draft-review-main>p:empty{display:none}
+@media(min-width:1101px){
+ .cms-main .ranking-preview,.player-library{position:sticky;top:12px;height:var(--workspace-height,calc(100dvh - 180px));max-height:none;min-height:300px;display:flex;flex-direction:column;overflow:hidden}
+ .player-library> :not(.library-list){flex-shrink:0}
+ .player-library .library-list{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+ .cms-main .ranking-list{top:12px;max-height:var(--workspace-height,calc(100dvh - 180px))}
+}
+@media(max-width:1100px){
+ .draft-review-layout{grid-template-columns:minmax(0,1fr)}
+ .draft-review-layout .draft-row>div:last-child{max-width:100%}
+ .cms-main .ranking-preview{height:auto;max-height:65vh;min-height:0}
+}
+@media(max-width:720px){
+ .result-card-match{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 60px}
+ .draft-review-layout .draft-row>div:last-child{justify-content:flex-start}
+ .ranking-actions>label{flex-wrap:wrap}
+ .ranking-actions .draft-readiness{flex-wrap:wrap}
+ .ranking-indicators .tag{white-space:normal}
+ .nav-collapsed .release-status{justify-content:flex-start}
+}

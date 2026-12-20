@@ -305,7 +305,11 @@ test('schedule OCR text correction shows original screenshot and marks changed t
  const unchanged={...row,datum:'So., 17.01.2027',gast:'TSV Gleich',uhrzeit:'15:00'};
  const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row,unchanged]:[]}]));
  await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
- await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();await page.getByRole('button',{name:/Screenshot-Import/}).click();
+ await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();
+ await expect(page.locator('.sport-schedules th')).toHaveText(['Datum','Uhrzeit','Heim','Gast','Spielort']);
+ await expect(page.locator('.sport-schedules tbody tr').first().getByRole('textbox',{name:/Datum/})).toHaveValue(row.datum);
+ await expect(page.locator('.sport-schedules tbody tr').first()).not.toContainText(row.datum);
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();await page.getByRole('button',{name:/Screenshot-Import/}).click();
  await page.locator('input[type=file]').setInputFiles({name:'original.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ywAAAAASUVORK5CYII=','base64')});
  await expect(page.getByRole('img',{name:'Screenshot original.png',exact:true})).toBeVisible();
  await page.getByLabel('OCR-Text').fill('So. 17.01.2027 15:00 1 TTF Laudenbach TSV Gleich');
@@ -324,6 +328,7 @@ test('schedule OCR text correction shows original screenshot and marks changed t
 });
 
 test('ranking displays full preview and stages a report from an own score draft',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
  await mockAuth(page,{mustChange:false,permissions:['ranking.read','ranking.update','results.read']});
  const players=['Anna Beispiel','Bert Beispiel','Clara Beispiel'];
  const fixture={key:'fixture-one',datum:'2026-12-12',heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,status:'ergebnis-fehlt',teams:[1],editable:false,revision:null,previousPlayers:[]};
@@ -334,12 +339,16 @@ test('ranking displays full preview and stages a report from an own score draft'
  await expect(preview.getByRole('heading')).toHaveCSS('color','rgb(23, 35, 49)');
  await expect(preview.getByRole('table')).toHaveCSS('color','rgb(23, 35, 49)');
  await expect(preview.getByRole('row')).toHaveCount(4); // table header and all three players
+ await expect(page.locator('.ranking-list .tag.missing')).toHaveText('Spielbericht fehlt');
+ await expect.poll(async()=>preview.evaluate(el=>Math.abs(el.getBoundingClientRect().bottom-(window.innerHeight-12)))).toBeLessThan(4);
  await page.getByRole('button',{name:/TTF Laudenbach – TSV Beispiel/}).click();
  await expect(page.getByText('Ergebnis aus deinem privaten Entwurf.',{exact:false})).toBeVisible();
  for(const name of players)await page.getByRole('checkbox',{name,exact:true}).check();
  await page.getByRole('checkbox',{name:'Tatsächliche vollständige Aufstellung bestätigt'}).check();await page.getByRole('button',{name:'Bericht vormerken'}).click();
  await expect(page.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
  await expect(preview).toContainText('10 → 11');
+ await expect(page.locator('.ranking-list .tag.saved')).toHaveText('Vorgemerkt');
+ await expect(page.getByRole('button',{name:'Entwurf speichern'})).toHaveCSS('background-color','rgb(33, 103, 177)');
  await expect(preview.locator('tbody tr.changed')).toHaveCount(3);
  await expect(preview.locator('tbody tr.changed').first()).toHaveCSS('color','rgb(21, 78, 50)');
  await expect(preview.locator('.rank-delta').first()).toHaveText('+1');
@@ -384,6 +393,9 @@ test('ranking jumps to the exact missing result and overdue tags disappear on en
  const team=page.locator('.workspace-item').filter({hasText:'Herren 3'}),card=page.locator('.result-card.result-target');
  await expect(team).toHaveAttribute('aria-pressed','true');await expect(team).toContainText('1 Ergebnis fehlt');
  await expect(card).toContainText('TSV Beispiel');await expect(card).toHaveClass(/result-missing/);
+ await expect(card.locator('.result-card-head .tag')).toHaveText('Ergebnis fehlt');
+ await expect(card.locator('.result-card-match strong')).toHaveText([fixture.heim,fixture.gast]);
+ await expect(card.locator('.result-card-match input')).toBeVisible();
  await expect(page.locator('.result-missing')).toHaveCount(1);
  await expect(card.getByRole('textbox')).toBeFocused();
  await card.getByRole('textbox').fill('9:4');
@@ -654,4 +666,45 @@ test('central deletion queue shows existing marks, rejects used files and publis
  page.once('dialog',d=>d.accept());await unusedRow.getByRole('button',{name:'Löschung veröffentlichen',exact:true}).click();
  await expect.poll(()=>writes).toBe(1);await expect(queue.getByRole('heading')).toHaveText('Vorgemerkte Medienlöschungen (2)');
  await expect(page.getByText('Commit erstellt · Live-Stand offen',{exact:true})).toBeVisible();
+});
+
+
+test('UI-2 removes duplicate navigation, uses compact table columns and stacked URLs, places publication at right',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await mockAuth(page,{mustChange:false,permissions:['tables.read','tables.update','link-management.read','link-management.update']});
+ const ref='a'.repeat(40),row={mannschaft:'TTF Laudenbach',siege:'1',unentschieden:'0',niederlagen:'0',spiele:'9:2',rang:'7'};
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:ref,rows:t==='Herren1'?[row]:[]}]));
+ const sources=[{team:'Herren1',schedule:'https://example.invalid/spielplan',table:'https://example.invalid/tabelle'}];
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:ref,teams}}));
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:ref,content:{sources},sourceSeeds:sources}}));
+ await page.goto('/');await login(page);
+ await expect(page.locator('.kpi-grid')).toBeVisible();
+ await expect(page.locator('.dashboard-tile')).toHaveCount(0);
+ await expect(page.locator('.sidebar-bottom .release-status')).toContainText('Live-Veröffentlichung gesperrt');
+ await expect(page.locator('.cms-main .banner')).toHaveCount(0);
+ await sidebar(page,'Tabellen').click();
+ await expect(page.locator('.sport-tables th')).toHaveText(['Rang','Mannschaft','Partien','S','U','N','Spiele','Differenz','Punkte']);
+ await expect(page.locator('.sport-cell-rang .computed-value')).toHaveText('1');
+ await expect(page.locator('.sport-cell-rang input')).toHaveCount(0);
+ await expect(page.locator('.sport-col-siege')).toHaveCSS('width','43px');
+ await sidebar(page,'Quellenlinks').click();
+ const schedule=page.getByRole('textbox',{name:'Herren1 schedule'}),table=page.getByRole('textbox',{name:'Herren1 table'});
+ await expect(schedule).toHaveValue(sources[0].schedule);
+ await expect(table).toHaveValue(sources[0].table);
+ const a=await schedule.boundingBox(),b=await table.boundingBox();
+ expect(a&&b&&b.y>a.y&&Math.abs(b.width-a.width)<2).toBeTruthy();
+ const toolbar=page.locator('.sources-actions');
+ await expect(toolbar.getByRole('button',{name:'Fehlende Quellenlinks übernehmen'})).toBeVisible();
+ await table.fill('https://example.invalid/andere-tabelle');
+ await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toBeEnabled();
+ await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toHaveCSS('background-color','rgb(33, 103, 177)');
+ await table.fill(sources[0].table);
+ await sidebar(page,'Entwürfe').click();
+ await expect(page.locator('.draft-review-release .publication-panel')).toBeVisible();
+ const main=await page.locator('.draft-review-main').boundingBox(),release=await page.locator('.draft-review-release').boundingBox();
+ expect(main&&release&&release.x>main.x+main.width).toBeTruthy();
+ await page.setViewportSize({width:390,height:844});
+ const narrowMain=await page.locator('.draft-review-main').boundingBox(),narrowRelease=await page.locator('.draft-review-release').boundingBox();
+ expect(narrowMain&&narrowRelease&&narrowRelease.y>=narrowMain.y+narrowMain.height).toBeTruthy();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
