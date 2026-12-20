@@ -261,6 +261,13 @@ export function ProductionLinks({permissions,uid,drafts,refresh,openedDraft,onGu
     {!editing&&canEdit&&<button disabled={busy} onClick={begin}>Entwurf bearbeiten</button>}
     {editing&&<button disabled={busy} onClick={cancel}>Bearbeitung abbrechen</button>}
    </div>
+   {!valid&&editing&&<p role="alert" className="notice">Quellenlinks müssen gültige HTTPS-URLs sein oder leer bleiben.</p>}
+   <div className="toolbar panel sources-actions">
+    {canEdit&&source.sourceSeeds&&<button disabled={locked} onClick={adoptMissing}>Fehlende Quellenlinks übernehmen</button>}
+    <button className="draft-save" disabled={!canSave} onClick={save}>Entwurf speichern</button>
+    {draft&&canDiscard&&<button disabled={busy} onClick={discard}>Entwurf verwerfen</button>}
+    <DraftReadiness draft={draft} uid={uid} permissions={permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
+   </div>
    <div className="compact-editor">
     <Workspace list={<WorkspaceList label="Mannschaften" selected={team} onSelect={setTeam} disabled={busy} items={shown.map(r=>({
      id:r.team,label:teamName(r.team),detail:sourceLinkFields.filter(f=>Boolean(r[f])).length+' von 2 Quellenlinks',
@@ -272,13 +279,6 @@ export function ProductionLinks({permissions,uid,drafts,refresh,openedDraft,onGu
       </fieldset>
      </>}
     </Workspace>
-   </div>
-   {!valid&&editing&&<p role="alert" className="notice">Quellenlinks müssen gültige HTTPS-URLs sein oder leer bleiben.</p>}
-   <div className="toolbar panel sources-actions">
-    {canEdit&&source.sourceSeeds&&<button disabled={locked} onClick={adoptMissing}>Fehlende Quellenlinks übernehmen</button>}
-    <button className="draft-save" disabled={!canSave} onClick={save}>Entwurf speichern</button>
-    {draft&&canDiscard&&<button disabled={busy} onClick={discard}>Entwurf verwerfen</button>}
-    <DraftReadiness draft={draft} uid={uid} permissions={permissions} disabled={busy||dirty} refresh={refresh} onBusy={setBusy}/>
    </div>
   </>:!error?<p>Inhalte werden geladen …</p>:null}
   <p role="status">{message}</p>

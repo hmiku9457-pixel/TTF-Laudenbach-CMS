@@ -701,6 +701,8 @@ test('UI-2 removes duplicate navigation, uses compact table columns and stacked 
  const a=await schedule.boundingBox(),b=await table.boundingBox();
  expect(a&&b&&b.y>a.y&&Math.abs(b.width-a.width)<2).toBeTruthy();
  const toolbar=page.locator('.sources-actions');
+ const actionsBox=await toolbar.boundingBox(),workspaceBox=await page.locator('.compact-editor').boundingBox();
+ expect(actionsBox&&workspaceBox&&actionsBox.y+actionsBox.height<=workspaceBox.y).toBeTruthy();
  await expect(toolbar.getByRole('button',{name:'Fehlende Quellenlinks übernehmen'})).toBeDisabled();
  await expect(toolbar.getByRole('button',{name:'Entwurf speichern'})).toBeDisabled();
  await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
