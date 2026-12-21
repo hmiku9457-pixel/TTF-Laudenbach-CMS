@@ -1,0 +1,22 @@
+.schedule-calendar {container-type:inline-size; min-width:0}
+.schedule-calendar .toolbar {display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
+.schedule-calendar .toolbar h2 {margin:0;text-align:center;min-width:9em;font-size:1.05rem}
+.schedule-calendar .toolbar select {width:auto;max-width:100%;margin-left:auto}
+.fixture-month {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#dce4ea;border:1px solid #dce4ea;border-radius:8px;overflow:hidden}
+.fixture-weekday,.fixture-blank {background:#f1f5f8;text-align:center;color:#45596b;padding:6px;font-size:.81rem}
+.fixture-day {background:white;padding:5px;min-height:80px}
+.fixture-day:nth-child(7n),.fixture-day:nth-child(7n-1) {background:#f8fafc}
+.fixture-day time {display:inline-block;font-size:.8rem;font-weight:600;padding:3px 6px;border-radius:5px}
+.fixture-day time span {display:none}
+.fixture-day[aria-current] time {background:#185587;color:white}
+.schedule-calendar .fixture-event {display:grid;width:100%;gap:2px;text-align:left;overflow-wrap:anywhere;white-space:normal;margin-top:4px;padding:6px;border:0;border-left:3px solid #327a60;border-radius:5px;font-size:.78rem;line-height:1.3;background:#e6f4ec;color:#19543d;font-weight:400}
+.schedule-calendar .fixture-event.away {background:#e8f1fc;color:#234d77;border-color:#487cb3}
+.fixture-event:hover,.fixture-event:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+@container (max-width: 760px) {
+ .fixture-month {display:block;border:0;background:transparent}
+ .fixture-weekday,.fixture-blank,.fixture-day:not(.has-games) {display:none}
+ .fixture-day time span {display:inline}
+ .fixture-day.has-games {padding:6px 0;background:white}
+ .schedule-calendar .toolbar select {margin-left:0}
+}
+.sport-schedules .calendar-selection {outline:2px solid #3475ae;outline-offset:-2px}

@@ -937,3 +937,37 @@ test('publication uses a CMS confirmation dialog with checked drafts and never p
  await panel.getByRole('button',{name:'Auswahl veröffentlichen',exact:true}).click();await confirm.getByRole('button',{name:'Jetzt veröffentlichen',exact:true}).click();await expect.poll(()=>writes).toBe(1);
  await expect(panel.getByRole('status')).toContainText('GitHub-Commit erstellt');expect(nativeDialogs).toBe(0);
 });
+
+test('schedule calendar filters teams, merges derbies and preserves draft edits',async({page})=>{
+ await mockAuth(page,{mustChange:false,permissions:['schedules.read','schedules.update']});
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Berlin'});
+ const datum='12.'+today.slice(5,7)+'.'+today.slice(0,4);
+ const row={datum,heim:'TTF Laudenbach',gast:'TSV Beispiel',ergebnis:null,uhrzeit:'18:30',spielort:'1'};
+ const derby={...row,gast:'TTF Laudenbach II',uhrzeit:'14:30'};
+ const teams=Object.fromEntries(['Herren1','Herren2','Herren3','Herren4','Herren5','Jugend1','Jugend2'].map(t=>[t,{revision:'b'.repeat(40),rows:t==='Herren1'?[row,derby]:t==='Herren2'?[derby]:[]}]));
+ await page.route(origin+'/functions/v1/cms-api/sports?*',r=>r.fulfill({headers:cors,json:{head:'a'.repeat(40),teams}}));
+ await page.goto('/');await login(page);await sidebar(page,'Spielpläne').click();
+ await page.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ const time=page.locator('.sport-schedules tbody tr').first().getByRole('textbox',{name:/Uhrzeit/});
+ await time.fill('19:30');
+ const calendar=page.getByRole('button',{name:'Kalender',exact:true});
+ await calendar.click();
+ const games=page.locator('.fixture-event');
+ await expect(games).toHaveCount(2);
+ await expect(games.first()).toContainText('Intern');
+ await expect(games.last()).toContainText('19:30');
+ await page.getByLabel('Nächster Monat').click();
+ await expect(games).toHaveCount(0);
+ await page.getByRole('button',{name:'Heute',exact:true}).click();
+ await page.getByLabel('Mannschaft im Kalender').selectOption('Herren2');
+ await expect(games).toHaveCount(1);
+ await page.setViewportSize({width:390,height:844});
+ await expect(games.first()).toBeVisible();
+ await expect(page.locator('.fixture-weekday').first()).toBeHidden();
+ await games.first().click();
+ await expect(page.locator('.calendar-selection')).toContainText('TTF Laudenbach II');
+ await calendar.click();
+ await page.getByLabel('Mannschaft im Kalender').selectOption('');
+ await games.last().click();
+ await expect(time).toHaveValue('19:30');
+});
