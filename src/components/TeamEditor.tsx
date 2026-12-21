@@ -5,7 +5,7 @@ import {useUnsavedPrompt} from './UnsavedDialog';
 import React,{useState,useEffect,useRef} from 'react';
 import {movePlayer,removePlayer,removeTeam,rosterErrors,membersOf,isMember,isYouth,removeMembership} from '../../supabase/functions/_shared/roster.mjs';
 type Player={id:string;firstName:string;lastName:string;qttr:number|null;teamId:string|null;secondaryTeamId?:string|null;jes?:boolean;inactive?:boolean;importConflict?:string[];legacy?:Record<string,unknown>};
-type Team={id:string;name:string;captain:string;captainId:string|null;youth?:boolean;memberOrder?:string[];photo?:string;photo_alt?:string};
+type Team={id:string;name:string;captain:string;captainId:string|null;youth?:boolean;lineupProvisional?:boolean;memberOrder?:string[];photo?:string;photo_alt?:string};
 export type Roster={version:number;sourceRevisions:{adult:string;youth:string};teams:Team[];players:Player[]};
 const fullName=(p:Player)=>[p.firstName,p.lastName].filter(Boolean).join(' ');
 type MasterSortKey='firstName'|'lastName'|'qttr'|'jes'|'inactive';
@@ -59,9 +59,10 @@ export function TeamEditor({roster:r,locked,onChange,quickEditable=!locked,onQui
  const members=membersOf(r,t.id) as Player[];
  const shown=members.filter(visiblePlayer);
  return <div className={'team-card '+(activeDrop===t.id?'drop-active':'')} key={t.id} {...dropProps(t.id)}>
- <div className="toolbar"><h3>{t.name}</h3><span className="tag" title={members.length+" insgesamt"}>{shown.length}{shown.length!==members.length?" / "+members.length:""}</span>{isYouth(t)&&<span className="tag">Jugend</span>}<button type="button" aria-expanded={expanded===t.id} className="push-right" onClick={()=>setExpanded(expanded===t.id?'':t.id)}>Details</button></div>
+ <div className="toolbar"><h3>{t.name}</h3>{t.lineupProvisional===true&&<span className="tag missing" title="Vorläufige Aufstellung">Vorläufig</span>}<span className="tag" title={members.length+" insgesamt"}>{shown.length}{shown.length!==members.length?" / "+members.length:""}</span>{isYouth(t)&&<span className="tag">Jugend</span>}<button type="button" aria-expanded={expanded===t.id} className="push-right" onClick={()=>setExpanded(expanded===t.id?'':t.id)}>Details</button></div>
  <small>Mannschaftsführer: {members.find(p=>p.id===t.captainId)?fullName(members.find(p=>p.id===t.captainId)!):t.captain||'—'}</small>
  {expanded===t.id&&<fieldset className="content-fields compact-fields" disabled={locked}>
+ <label className="check"><input type="checkbox" checked={t.lineupProvisional===true} onChange={e=>patchTeam(t.id,{lineupProvisional:e.target.checked})}/>Aufstellung als vorläufig kennzeichnen</label>
  <label className="check"><input type="checkbox" checked={isYouth(t)} onChange={e=>patchTeam(t.id,{youth:e.target.checked})}/>Jugendmannschaft</label><label className="field">Mannschaftsname<input value={t.name} onChange={e=>patchTeam(t.id,{name:e.target.value})}/></label>
  <label className="field">Mannschaftsführer<select value={t.captainId||''} onChange={e=>patchTeam(t.id,{captainId:e.target.value||null,captain:members.find(p=>p.id===e.target.value)?fullName(members.find(p=>p.id===e.target.value)!):''})}><option value="">{t.captain&&!t.captainId?'Bisher: '+t.captain:'Nicht ausgewählt'}</option>{members.map(p=><option key={p.id} value={p.id}>{fullName(p)}</option>)}</select></label>
  {!t.captainId&&<label className="field">Ansprechpartner (optional)<input value={t.captain||''} onChange={e=>patchTeam(t.id,{captain:e.target.value})}/></label>}
