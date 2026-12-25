@@ -1,0 +1,38 @@
+/* Nur die öffentliche Vorschau und der visuelle Inhaltsbereich. */
+.canvas-website { background:#0b1220; overflow:visible }
+.canvas-site {
+    --bg-main:#0b1220; --bg-secondary:#111d2e;
+    background:var(--bg-secondary); border:1px solid #293b50; border-radius:13px;
+    color:#e2e8f0; line-height:1.5; overflow-wrap:anywhere; min-width:0;
+}
+.canvas-site :is(.canvas-h1,h1) { text-align:center; font-size:clamp(22px,3vw,30px) }
+.canvas-site :is(.canvas-h2,h2) { font-size:19px; padding-bottom:12px; border-bottom:1px solid #293b50 }
+.canvas-site a { color:#7dd3fc }
+.canvas-site .canvas-fixed { background:#17263b; border:1px solid #30445b; border-radius:10px; padding:16px }
+.canvas-site .canvas-fixed strong { color:#7dd3fc }
+.canvas-site .canvas-block-controls { flex-wrap:wrap }
+.canvas-site .canvas-generic { min-width:0; max-width:100%; overflow-x:auto }
+.podium-preview { display:flex; flex-wrap:wrap; gap:5px; margin:9px 0 }
+.podium-preview div { display:grid; flex:1 1 72px; min-width:0; padding:8px; background:#111d2e; color:#e2e8f0; font-size:12px; border-radius:8px; overflow-wrap:anywhere; border-top:3px solid #eba87e }
+.podium-preview [data-rank="1"] { border-color:#ffdb78 }
+.podium-preview [data-rank="2"] { border-color:#cedbe7 }
+.podium-preview span { color:#7dd3fc }
+.navigation-preview { container-type:inline-size }
+.preview-brand,.navigation-preview .preview-menu,.navigation-preview .preview-footer {
+    display:flex; align-items:center; justify-content:center; background:#080f1c;
+    padding:10px; text-align:center; color:#e2e8f0; border-radius:0; gap:9px;
+}
+.preview-brand { border-radius:10px 10px 0 0; font-size:17px }
+.preview-brand img { object-fit:contain }
+.navigation-preview .preview-menu { border-block:1px solid #293b50; align-items:flex-start }
+.navigation-preview .preview-menu button { color:#cbd5e1; font-size:13px; padding:6px; text-align:center }
+.navigation-preview .preview-menu button:is(:hover,[aria-expanded=true]) { color:#7dd3fc; background:#17263b }
+.navigation-preview .preview-submenu { background:#17263b; color:#e2e8f0; gap:5px }
+.navigation-preview .preview-footer { border-radius:0 0 10px 10px; color:#7dd3fc }
+.preview-toggle { display:none; background:#080f1c; color:#7dd3fc; text-align:center; padding-bottom:12px }
+.preview-toggle summary { cursor:pointer }
+@container (max-width:640px) {
+    .preview-toggle { display:block }
+    .preview-toggle:not([open]) + .preview-menu { display:none }
+    .navigation-preview .preview-menu { flex-direction:column; align-items:center; gap:2px }
+}

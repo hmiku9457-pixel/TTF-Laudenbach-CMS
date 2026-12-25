@@ -217,6 +217,11 @@ export function ProductionRanking({permissions,uid,drafts,refresh,openedDraft,on
  <div className="ranking-preview-controls">
   <h2 id="ranking-preview-title">Live-Preview der Rangliste</h2>
   <div className="ranking-preview-summary"><span>{rankRows.length} Spieler</span><span className={'tag '+(changedRows.length?'accent':'')}>{changedRows.length} Änderungen</span></div>
+  <div className="podium-preview" aria-label="Voraussichtliche Top 3">
+   {rankRows.filter((p:any)=>p.nextRank<=3).map((p:any)=><div key={p.name} data-rank={p.nextRank}>
+    <strong>{p.nextRank}. {p.name}</strong><span>{p.next} Einsätze</span>
+   </div>)}
+  </div>
   <input aria-label="Rangliste durchsuchen" placeholder="Spieler suchen" value={rankSearch} onChange={e=>setRankSearch(e.target.value)}/>
   <label className="check"><input type="checkbox" checked={onlyChanges} onChange={e=>setOnlyChanges(e.target.checked)}/>Nur betroffene Spieler</label>
  </div>

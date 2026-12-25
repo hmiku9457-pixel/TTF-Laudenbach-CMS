@@ -159,13 +159,13 @@ components:
   page_heading: {"type":"object","label":"Überschrift","fields":[{"name":"title","label":"Überschrift","type":"string","required":true}]}
   page_gallery: {"type":"object","label":"Bilderreihe","fields":[{"name":"images","label":"Bilder","type":"object","list":true,"options":{"summary":"{alt}"},"fields":[{"name":"src","label":"Bild","type":"image","required":true,"options":{"media":"site_images"}},{"name":"alt","label":"Bildbeschreibung","type":"string","required":true}]}]}
 
-  fixed_home_news_training: {"type":"object","label":"Neuigkeiten und Training (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
-  fixed_home_games_contact: {"type":"object","label":"Spiele und Kontakt (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_home_news_training: {"type":"object","label":"Neuigkeiten, Spielgeschehen, Training und Spiellokale (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_home_games_contact: {"type":"object","label":"Kontakt und Mannschaften (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_club_current: {"type":"object","label":"Vereinsvorstellung und Ausschuss (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
-  fixed_club_history: {"type":"object","label":"Historische Mitglieder (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_club_history: {"type":"object","label":"Zeitleiste und historische Mitglieder (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_club_chair_history: {"type":"object","label":"Vorstandsverlauf (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_training_venues_training: {"type":"object","label":"Spiellokale und Training (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
-  fixed_training_teams: {"type":"object","label":"Mannschaftslinks (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
+  fixed_training_teams: {"type":"object","label":"Mannschaften, Form und nächste Spiele (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_membership_fees: {"type":"object","label":"Mitgliedsbeiträge (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_membership_join: {"type":"object","label":"Information und Beitritt (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
   fixed_sponsors_heading: {"type":"object","label":"Überschrift (fester Bereich)","fields":[{"name":"enabled","type":"boolean","default":true,"hidden":true}]}
