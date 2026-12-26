@@ -971,3 +971,21 @@ test('schedule calendar filters teams, merges derbies and preserves draft edits'
  await games.last().click();
  await expect(time).toHaveValue('19:30');
 });
+
+test('Mitgliedschaft zeigt Beitragskarten und aktualisiert die Vorschau aus dem Entwurf',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await mockAuth(page,{mustChange:false,permissions:['pages.read','pages.update']});
+ const content={intro:'Förderung der Vereinsarbeit',fees:[{category:'Erwachsene',note:'(Aktiv)',amount:30},{category:'Familienbeitrag',amount:25}]};
+ await page.route(origin+'/functions/v1/cms-api/content?*',r=>r.fulfill({headers:cors,json:{exists:true,baseRevision:'b'.repeat(40),content,body:''}}));
+ await page.goto('/');await login(page);await sidebar(page,'Webseitentexte').click();
+ const header=page.locator('.editor-header');
+ await header.locator('.editor-section-navigation').getByRole('button',{name:'Vereinsmitgliedschaft',exact:true}).click();
+ const fees=page.locator('.member-page .fee');
+ await expect(fees).toHaveCount(2);
+ await expect(fees.first()).toContainText('Aktive Mitgliedschaft');
+ await expect(fees.last()).toContainText('Familien');
+ await expect(page.locator('.member-actions a')).toHaveCount(3);
+ await header.getByRole('button',{name:'Entwurf bearbeiten'}).click();
+ await page.locator('.canvas-website input[type="number"]').first().fill('32');
+ await expect(fees.first().locator('strong')).toHaveText('32 €');
+});
